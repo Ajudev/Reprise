@@ -61,10 +61,10 @@ const ICONS = {
   back: '<path d="M16 4l-9 9 9 9"/>', forward: '<path d="M10 4l9 9-9 9"/>',
   minus: '<path d="M4 13h18"/>', plus: '<path d="M4 13h18M13 4v18"/>',
 };
-const mark = (kind) => ({
+const mark = (kind, label = 'To do') => ({
   done: '<svg role="img" aria-label="Done" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="13" fill="#0F5C4A"/><path d="M7.5 13.5l3.7 3.7 7.3-8" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   now: '<svg role="img" aria-label="Next up" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13" fill="#F28C28"/><path d="M10.5 8.2v9.6l7.5-4.8z" fill="#12241F"/></svg>',
-  todo: '<svg role="img" aria-label="To do" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="11.75" stroke="#7E9088" stroke-width="2.5"/></svg>',
+  todo: `<svg role="img" aria-label="${label}" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="11.75" stroke="#7E9088" stroke-width="2.5"/></svg>`,
 }[kind]);
 const tabs = (current) => `<nav aria-label="Main">${['today', 'week', 'history', 'backup'].map((t) =>
   `<a href="#${t}" ${t === current ? 'aria-current="page"' : ''}>${icon(ICONS[t])}${t[0].toUpperCase()}${t.slice(1)}</a>`).join('')}</nav>`;
@@ -81,14 +81,21 @@ const minutes = (n) => `about ${n * MINUTES_EACH} minutes`;
 
 // ---- today
 
-function exerciseRow(e, i, s, linked) {
-  const last = L.lastTime(state, e.name, today), short = e.unit === 'seconds' ? ' s' : '';
+/** One exercise in a day's list. `next` is the one to do now, if any; `marks` shows the done and to-do circles. */
+function exerciseRow(e, i, date, next = -1, marks = true) {
+  const last = L.lastTime(state, e.name, date), short = e.unit === 'seconds' ? ' s' : '', past = date < today;
   const list = (sets) => sets.map((v) => v ?? '–').join(', ') + short;
-  const note = isDone(e) ? `Done: ${list(e.sets)}` : e.sets.some((v) => v !== null) ? `So far: ${list(e.sets)}` : last ? `Last time: ${list(last.sets)}` : 'First time';
-  const kind = isDone(e) ? 'done' : linked && i === nextUp(s) ? 'now' : 'todo';
-  const inside = `${linked ? mark(kind) : ''}<span class="words"><b>${esc(e.name)}</b><span>${note}${e.perSide ? ', each side' : ''}</span></span><span class="target">3 × ${e.target}${short}</span>`;
-  return `<li>${linked ? `<a class="item" href="#exercise/${i}">${inside}</a>` : `<div class="item">${inside}</div>`}</li>`;
+  const note = isDone(e) ? `Done: ${list(e.sets)}` : e.sets.some((v) => v !== null) ? `${past ? 'Did' : 'So far'}: ${list(e.sets)}`
+    : past ? 'Not done' : last ? `Last time: ${list(last.sets)}` : 'First time';
+  const kind = isDone(e) ? 'done' : i === next ? 'now' : 'todo';
+  return `<li><a class="item" href="#${date === today ? 'exercise' : `day/${date}`}/${i}">${marks ? mark(kind, past ? 'Not done' : 'To do') : ''}<span class="words"><b>${esc(e.name)}</b><span>${note}${e.perSide ? ', each side' : ''}</span></span><span class="target">3 × ${e.target}${short}</span></a></li>`;
 }
+
+/** The green top of a day: date, workout name and what is left. */
+const hero = (top, heading, line, bars = '', back = '') => `<header class="hero">
+<svg aria-hidden="true" width="390" height="280" viewBox="0 0 390 280" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="3"><circle cx="350" cy="120" r="92"/><path d="M350 0V280"/></svg>
+${back}<p>${top}</p>
+<h1 class="${heading.length > 16 ? 'long' : ''}">${esc(heading)}</h1><p>${line}</p>${bars}</header>`;
 
 function todayScreen() {
   const s = L.session(state, today), kind = L.kindOf(state, today), started = L.trained(state, today);
@@ -104,26 +111,24 @@ function todayScreen() {
     line = finished ? `All ${total} done` : started || done ? `${done} of ${total} done, ${minutes(total - done)} left` : `${total} exercises, ${minutes(total)}`;
     const now = nextUp(s);
     bars = `<div class="bars" aria-hidden="true">${s.exercises.map((e, i) => `<i class="${isDone(e) ? 'done' : i === now ? 'now' : ''}"></i>`).join('')}</div>`;
-    body = `<ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, s, true)).join('')}</ul>`;
+    body = `<ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, today, now)).join('')}</ul>`;
     dock = finished ? `<p>Done for today. Next: ${afterText}.</p>` : go(started ? 'Continue workout' : 'Start workout');
   } else if (kind === 'optional') {
     const missed = L.weekView(state, today).filter((r) => r.kind === 'missed').map((r) => L.dayName(r.date));
     heading = 'Rest day';
     line = `You missed ${missed.length > 1 ? `${missed.length} days` : missed[0]}. You can catch up today if you like.`;
-    body = `<div class="next"><h2 class="h2">Next: ${esc(s.name)}</h2><p class="sub">${total} exercises, ${minutes(total)}</p></div><ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, s, true)).join('')}</ul>`;
+    body = `<div class="next"><h2 class="h2">Next: ${esc(s.name)}</h2><p class="sub">${total} exercises, ${minutes(total)}</p></div><ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, today, nextUp(s))).join('')}</ul>`;
     dock = `${go('Do next workout')}<p>Or rest. It will be waiting on Monday.</p>`;
   } else {
     heading = 'Rest day';
     line = 'Nothing to do today.';
-    body = `<div class="next"><h2 class="h2">Next: ${esc(after.session.name)}</h2><p class="sub">${L.dayName(after.date)}, ${after.session.exercises.length} exercises, ${minutes(after.session.exercises.length)}</p></div><ul class="list">${after.session.exercises.map((e, i) => exerciseRow(e, i, after.session, false)).join('')}</ul>`;
+    body = `<div class="next"><h2 class="h2">Next: ${esc(after.session.name)}</h2><p class="sub">${L.dayName(after.date)}, ${after.session.exercises.length} exercises, ${minutes(after.session.exercises.length)}</p></div><ul class="list">${after.session.exercises.map((e, i) => exerciseRow(e, i, after.date, -1, false)).join('')}</ul>`;
   }
 
   const n = state.note;
   const note = n ? `<section class="note"><h2 class="h2">Level ${n.to}: ${n.to > n.from ? 'more to do' : 'a bit lighter'}</h2><p>${esc(n.why)} Workouts are now ${L.LEVELS[n.to].text}.</p><button class="line-btn" data-do="noteSeen">OK</button></section>` : '';
-  return `<div class="screen"><header class="hero">
-<svg aria-hidden="true" width="390" height="280" viewBox="0 0 390 280" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="3"><circle cx="350" cy="120" r="92"/><path d="M350 0V280"/></svg>
-<p>${moved ? `${L.format(today, { weekday: 'short', day: 'numeric', month: 'long' })}, moved from ${L.dayName(moved)}` : long}</p>
-<h1 class="${heading.length > 16 ? 'long' : ''}">${esc(heading)}</h1><p>${line}</p>${bars}</header>
+  const top = moved ? `${L.format(today, { weekday: 'short', day: 'numeric', month: 'long' })}, moved from ${L.dayName(moved)}` : long;
+  return `<div class="screen">${hero(top, heading, line, bars)}
 <main>${note}${body}</main>${dock ? `<div class="dock">${dock}</div>` : ''}${tabs('today')}</div>`;
 }
 
@@ -134,6 +139,14 @@ let playing = !quiet.matches, slow = false;
 let ui = {}; // the exercise on screen: { i, active, count, editing }
 const PLAY = 'M7 3.5v17l13-8.5z', PAUSE = 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z';
 
+/** The animated figure with its controls. `back` is the link's address and text, `right` the text opposite. */
+const demo = (ex, back, right) => `<header class="demo"><svg id="figure" data-name="${esc(ex.name)}" role="img" aria-label="${esc(ex.name)}, animated figure" viewBox="0 0 390 280" fill="none" stroke-linecap="round" stroke-linejoin="round"></svg>
+<div class="topbar"><a class="back" href="${back[0]}">${icon(ICONS.back, 22)}${back[1]}</a><span>${right}</span></div>
+<button class="play" data-do="play" data-k="play" aria-label="${playing ? 'Pause' : 'Play'} animation"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="${playing ? PAUSE : PLAY}"/></svg></button>
+<button class="speed" data-do="speed" data-k="speed" aria-label="Animation speed: ${slow ? 'slow' : 'normal'}">${slow ? 'Slow' : 'Normal'}</button></header>`;
+const stepList = (ex) => `<ol class="steps">${ex.steps.map((t, n) => `<li><span>${n + 1}</span><span>${esc(t)}</span></li>`).join('')}</ol>`;
+const versionTip = (ex, version) => ({ easier: ex.easier, standard: 'This is the version the figure shows.', harder: ex.harder }[version]);
+
 function exerciseScreen(i) {
   const s = L.session(state, today), e = s.exercises[i], ex = e && findExercise(e.name);
   if (!ex || L.kindOf(state, today) === 'rest') return null;
@@ -141,8 +154,9 @@ function exerciseScreen(i) {
     const open = e.sets.indexOf(null), active = Math.max(0, open);
     ui = { i, date: today, active, count: e.sets[active] ?? e.target, editing: false };
   }
+  // The set that Undo takes back: the one picked, or else the last one logged.
+  const undo = (ui.editing || !isDone(e)) && e.sets[ui.active] !== null ? ui.active : e.sets.findLastIndex((v) => v !== null);
   const last = L.lastTime(state, e.name, today), timed = e.unit === 'seconds';
-  const tip = { easier: ex.easier, standard: 'This is the version the figure shows.', harder: ex.harder }[e.version];
   const next = nextUp(s, i), logged = e.sets[ui.active] !== null, count = `${ui.count} ${unit(e, ui.count)}`;
   let buttons;
   if (isDone(e) && !ui.editing) {
@@ -152,25 +166,61 @@ function exerciseScreen(i) {
     buttons = timed ? `<div class="pair"><button class="line-btn" data-do="log" data-k="log" aria-label="${text}">${logged ? 'Change to' : 'Log'} ${ui.count} s</button><button class="main-btn" data-do="timer" data-k="timer" ${ui.count ? '' : 'disabled'}>Start timer</button></div>`
       : `<button class="main-btn" data-do="log" data-k="log">${text}</button>`;
   }
-  return `<div class="screen"><header class="demo"><svg id="figure" role="img" aria-label="${esc(ex.name)}, animated figure" viewBox="0 0 390 280" fill="none" stroke-linecap="round" stroke-linejoin="round"></svg>
-<div class="topbar"><a class="back" href="#today">${icon(ICONS.back, 22)}Today</a><span>${i + 1} of ${s.exercises.length}</span></div>
-<button class="play" data-do="play" data-k="play" aria-label="${playing ? 'Pause' : 'Play'} animation"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="${playing ? PAUSE : PLAY}"/></svg></button>
-<button class="speed" data-do="speed" data-k="speed" aria-label="Animation speed: ${slow ? 'slow' : 'normal'}">${slow ? 'Slow' : 'Normal'}</button></header>
+  return `<div class="screen">${demo(ex, ['#today', 'Today'], `${i + 1} of ${s.exercises.length}`)}
 <main class="move"><h1>${esc(ex.name)}</h1>
-<ol class="steps">${ex.steps.map((t, n) => `<li><span>${n + 1}</span><span>${esc(t)}</span></li>`).join('')}</ol>
+${stepList(ex)}
 <div class="versions" role="group" aria-label="Difficulty">${L.VERSIONS.map((v) => `<button data-do="version" data-arg="${v}" data-k="${v}" aria-pressed="${v === e.version}">${v[0].toUpperCase()}${v.slice(1)}</button>`).join('')}</div>
-<p class="tip">${esc(tip)}</p>
+<p class="tip">${esc(versionTip(ex, e.version))}</p>
 <p class="goal"><span>Recommended</span><b>${recommended(ex)}</b></p>
 <div class="sets">${e.sets.map((v, n) => `<button data-do="pickSet" data-arg="${n}" data-k="set${n}" class="${v === null ? '' : 'done'} ${n === ui.active && (ui.editing || !isDone(e)) ? 'on' : ''}" aria-label="Set ${n + 1}, ${v === null ? 'not logged' : `${v} ${unit(e, v)}`}${last ? `, last time ${last.sets[n] ?? 'not logged'}` : ''}"><span>Set ${n + 1}</span><b>${v ?? '–'}</b><small>${last ? `Last ${last.sets[n] ?? '–'}` : 'First time'}</small></button>`).join('')}</div>
+${undo === -1 ? '' : `<button class="undo" data-do="undo" data-arg="${undo}" data-k="undo">Undo set ${undo + 1}</button>`}
 <div class="count"><button data-do="less" data-k="less" aria-label="Fewer ${e.unit}">${icon(ICONS.minus, 26, 'style="stroke-width:3.2"')}</button><p><b>${ui.count}</b>${unit(e, ui.count)}</p><button data-do="more" data-k="more" aria-label="More ${e.unit}">${icon(ICONS.plus, 26, 'style="stroke-width:3.2"')}</button></div>
 </main><div class="dock low">${buttons}</div></div>`;
 }
+
+// ---- any other day, to look at only
+
+const dayLink = (date) => (date === today ? '#today' : `#day/${date}`);
+const weekLink = (date) => (L.monday(date) === L.monday(today) ? '#week' : `#week/${L.monday(date)}`);
+const fullDate = (date) => L.format(date, { weekday: 'long', day: 'numeric', month: 'long' });
+/** "Friday" in the same week as `from`, "Monday 4 January" outside it. */
+const dayFrom = (from, date) => (L.monday(from) === L.monday(date) ? L.dayName(date) : fullDate(date));
+
+function dayScreen(date) {
+  const day = L.dayView(state, today, date), s = day.session;
+  if (!s) return null;
+  const total = s.exercises.length, done = doneCount(s);
+  const line = day.kind === 'missed' ? `Missed. It moved to ${dayFrom(date, day.movedTo)}.`
+    : day.done ? (done === total ? `All ${total} done` : `${done} of ${total} done`)
+    : `${day.kind === 'optional' ? 'Optional catch-up, ' : ''}${total} exercises, ${minutes(total)}`;
+  const dock = date > today ? `<div class="dock"><p>You can log this on ${dayFrom(today, date)}${day.kind === 'optional' ? ', or rest and do it on Monday' : '. If you miss a workout before then, it moves to a later day'}.</p></div>` : '';
+  const back = `<a class="back" href="${weekLink(date)}">${icon(ICONS.back, 22)}Week</a>`;
+  return `<div class="screen">${hero(fullDate(date), s.name, line, '', back)}
+<main><ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, date)).join('')}</ul></main>${dock}${tabs('week')}</div>`;
+}
+
+function lookScreen(date, i) {
+  const s = L.dayView(state, today, date).session, e = s?.exercises[i], ex = e && findExercise(e.name);
+  if (!ex) return null;
+  const next = s.exercises[i + 1], logged = e.sets.some((v) => v !== null);
+  const sets = logged ? `<div class="sets">${e.sets.map((v, n) => `<div class="${v === null ? '' : 'done'}"><span>Set ${n + 1}</span><b>${v ?? '–'}</b><small>${v === null ? 'Not done' : unit(e, v)}</small></div>`).join('')}</div>` : '';
+  const note = date > today ? `You can log this on ${dayFrom(today, date)}.` : logged ? '' : 'Not done on this day.';
+  return `<div class="screen">${demo(ex, [`#day/${date}`, L.dayName(date)], `${i + 1} of ${s.exercises.length}`)}
+<main class="move"><h1>${esc(ex.name)}</h1>
+${stepList(ex)}
+<p class="tip"><b>${e.version[0].toUpperCase()}${e.version.slice(1)} version.</b> ${esc(versionTip(ex, e.version))}</p>
+<p class="goal"><span>Recommended</span><b>${recommended(ex)}</b></p>
+${sets}${note ? `<p class="tip">${note}</p>` : ''}</main>
+<div class="dock low">${next ? `<a class="line-btn" href="#day/${date}/${i + 1}">Next: ${esc(next.name)}</a>` : `<a class="line-btn" href="#day/${date}">Back to ${L.dayName(date)}</a>`}</div></div>`;
+}
+
+// ---- the moving figure
 
 let figure = null; // { name, line, st, t }
 let frame = 0, before = 0;
 
 function startFigure() {
-  const ex = findExercise(L.session(state, today).exercises[ui.i].name);
+  const ex = findExercise($('#figure').dataset.name);
   if (figure?.name !== ex.name) {
     const line = timeline(ex);
     figure = { name: ex.name, line, st: stage(ex, line), t: line.start };
@@ -235,11 +285,13 @@ function timerScreen(i) {
   const s = L.session(state, today), e = s.exercises[i];
   if (!timer || timer.i !== i || !e) return null;
   const p = timer.phases[timer.p];
-  return `<div class="timer ${p.rest ? 'rest' : ''}"><div class="topbar"><a class="back" href="#exercise/${i}">${icon(ICONS.back, 22)}Stop</a><span>${i + 1} of ${s.exercises.length}</span></div>
-<h1 class="title">${esc(p.title)}</h1><p>${esc(p.sub)}</p>
+  const ex = findExercise(e.name);
+  return `<div class="timer ${p.rest ? 'rest' : ''}">${demo(ex, [`#exercise/${i}`, 'Stop'], `${i + 1} of ${s.exercises.length}`)}
+<main class="move"><h1>${esc(p.title)}</h1><p>${esc(p.sub)}</p>
+${stepList(ex)}
 <div class="dial"><svg aria-hidden="true" viewBox="0 0 350 350" fill="none"><circle cx="175" cy="175" r="166" stroke="var(--track)" stroke-width="16"/><circle id="ring" cx="175" cy="175" r="166" stroke="#F28C28" stroke-width="16" pathLength="100" transform="rotate(-90 175 175)"/></svg><b id="left" role="timer" aria-label="Seconds left" class="${p.secs > 99 ? 'big' : ''}"></b></div>
-<p class="then">${esc(p.then)}</p>
-<div class="pair"><button class="line-btn" data-do="skip" data-k="skip">Skip</button><button class="main-btn" id="toggle" data-do="toggle" data-k="toggle"></button></div></div>`;
+<p class="then">${esc(p.then)}</p></main>
+<div class="dock low"><div class="pair"><button class="line-btn" data-do="skip" data-k="skip">Skip</button><button class="main-btn" id="toggle" data-do="toggle" data-k="toggle"></button></div></div></div>`;
 }
 
 function paintTimer() {
@@ -311,25 +363,29 @@ function beep(pitch) {
 
 // ---- week
 
-function weekScreen() {
-  const rows = L.weekView(state, today), first = rows[0].date, end = rows[6].date;
+function weekScreen(from) {
+  const rows = L.weekView(state, today, from), first = rows[0].date, end = rows[6].date;
   const month = (k) => L.format(k, { month: 'long' }), day = (k) => +k.slice(8);
   const range = month(first) === month(end) ? `${day(first)} to ${day(end)} ${month(end)}` : `${day(first)} ${month(first)} to ${day(end)} ${month(end)}`;
-  const count = L.LEVELS[state.level].count;
+  const away = L.daysBetween(L.monday(today), first) / 7;
+  const title = { '-1': 'Last week', 0: 'This week', 1: 'Next week' }[away] ?? (away > 0 ? `In ${away} weeks` : `${-away} weeks ago`);
+  const about = away > 0 ? 'This is the plan if you miss nothing. Missed workouts move everything after them.'
+    : `${rows.filter((r) => r.done).length} of 5 workouts done${away ? '' : `<br>Level ${state.level} of 5: ${L.LEVELS[state.level].text}`}`;
+  const opened = [state.started, L.trainedDays(state)[0] ?? state.started].sort()[0];
   const list = rows.map((r) => {
-    let name = r.name, note = `${count} exercises`;
+    let name = 'Rest day', note = 'No workout';
     if (r.session) {
-      name = r.session.name;
       const total = r.session.exercises.length, done = doneCount(r.session);
-      note = done === total || !r.done ? `${total} exercises` : `${done} of ${total} exercises done`;
-    } else if (r.kind === 'missed') { note = `${name} moved to ${L.dayName(r.movedTo)}`; name = 'Missed'; }
-    else if (r.kind === 'before') { name = 'Before you started'; note = 'No workout'; }
-    else if (r.kind !== 'workout') { name = 'Rest day'; note = r.optional ? `Optional: ${r.optional}` : 'No workout'; }
+      name = r.session.name;
+      note = r.done && done < total ? `${done} of ${total} exercises done` : `${total} exercises`;
+      if (r.kind === 'missed') { note = `${name} moved to ${dayFrom(r.date, r.movedTo)}`; name = 'Missed'; }
+      if (r.kind === 'optional') { note = `Optional: ${name}`; name = 'Rest day'; }
+    } else if (r.kind === 'before') name = 'Before you started';
     const inside = `<span class="date">${L.format(r.date, { weekday: 'short' })}<b>${day(r.date)}</b></span><span class="words"><b>${esc(name)}</b><span>${esc(note)}</span></span>${r.done ? mark('done') : ''}${r.today ? '<em>Today</em>' : ''}`;
-    return `<li class="${r.today ? 'today' : ''} ${r.session || r.kind === 'workout' ? '' : 'off'}">${r.today ? `<a href="#today">${inside}</a>` : `<div>${inside}</div>`}</li>`;
+    return `<li class="${r.today ? 'today' : ''} ${['missed', 'optional'].includes(r.kind) || !r.session ? 'off' : ''}">${r.session || r.today ? `<a href="${dayLink(r.date)}">${inside}${icon(ICONS.forward, 18)}</a>` : `<div>${inside}</div>`}</li>`;
   }).join('');
-  return `<div class="screen"><main class="page" style="padding-left:0;padding-right:0;padding-bottom:0"><div style="padding:0 20px 16px"><h1 class="title">This week</h1>
-<p class="sub">${range}, ${rows.filter((r) => r.done).length} of 5 workouts done<br>Level ${state.level} of 5: ${L.LEVELS[state.level].text}</p></div><ul class="week">${list}</ul></main>${tabs('week')}</div>`;
+  return `<div class="screen"><main class="page" style="padding-left:0;padding-right:0;padding-bottom:0"><div style="padding:0 20px 16px"><div class="turn"><h1 class="title">${title}</h1><button data-do="week" data-arg="${L.addDays(first, -7)}" data-k="prev" aria-label="Week before" ${first <= L.monday(opened) ? 'disabled' : ''}>${icon(ICONS.back, 22)}</button><button data-do="week" data-arg="${L.addDays(first, 7)}" data-k="next" aria-label="Week after">${icon(ICONS.forward, 22)}</button></div>
+<p class="sub">${range}${away > 0 ? '<br>' : ', '}${about}</p></div><ul class="week">${list}</ul></main>${tabs('week')}</div>`;
 }
 
 // ---- history
@@ -350,7 +406,7 @@ function historyScreen() {
   }).join('');
   return `<div class="screen"><main class="page"><h1 class="title">History</h1>
 <p class="stat"><b>${week}</b><span>of 5 workouts this week<br><span>Longest streak: ${plural(streak, 'workout day')}</span></span></p>
-<div class="month"><h2 class="h2" id="month">${L.format(first, { month: 'long', year: 'numeric' })}</h2><button data-do="month" data-arg="-1" data-k="prev" aria-label="Previous month" ${month <= (state.started ?? today).slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.back, 22)}</button><button data-do="month" data-arg="1" data-k="next" aria-label="Next month" ${month >= today.slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.forward, 22)}</button></div>
+<div class="turn month"><h2 class="h2" id="month">${L.format(first, { month: 'long', year: 'numeric' })}</h2><button data-do="month" data-arg="-1" data-k="prev" aria-label="Previous month" ${month <= (state.started ?? today).slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.back, 22)}</button><button data-do="month" data-arg="1" data-k="next" aria-label="Next month" ${month >= today.slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.forward, 22)}</button></div>
 <div class="grid" role="group" aria-labelledby="month">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<small aria-hidden="true">${d}</small>`).join('')}${cells}</div>
 <h2 class="h2" style="margin:16px 0 4px;font-size:18px">Recent workouts</h2>${recent ? `<ul class="log">${recent}</ul>` : '<p class="sub">Your finished workouts will show here.</p>'}</main>${tabs('history')}</div>`;
 }
@@ -426,7 +482,7 @@ let shown = '';
 
 function render() {
   cancelAnimationFrame(frame);
-  const [name, arg] = location.hash.slice(1).split('/');
+  const [name, arg, more] = location.hash.slice(1).split('/');
   if (name !== 'timer' && timer) { stopTimer(); timer = null; }
   if (!['exercise', 'timer'].includes(name)) refreshDay();
   if (name !== 'exercise' && name !== 'timer') ui = {};
@@ -437,13 +493,15 @@ function render() {
   if (name === 'backup') html = backupScreen();
   else if (onPhoneBrowser && !stayInBrowser && !state.started) html = installScreen();
   else if (L.needsQuestion(state, today)) html = questionScreen();
-  else html = { exercise: () => exerciseScreen(+arg), timer: () => timerScreen(+arg), week: weekScreen, history: historyScreen }[name]?.();
-  if (html === null) { location.replace(name === 'timer' ? `#exercise/${+arg || 0}` : '#today'); return; }
+  else html = { exercise: () => exerciseScreen(+arg), timer: () => timerScreen(+arg), history: historyScreen,
+    week: () => weekScreen(L.isDate(arg) ? arg : today),
+    day: () => (!L.isDate(arg) || arg === today ? null : more ? lookScreen(arg, +more) : dayScreen(arg)) }[name]?.();
+  if (html === null) { location.replace(name === 'timer' ? `#exercise/${+arg || 0}` : name === 'day' && arg !== today ? '#week' : '#today'); return; }
 
   const focus = document.activeElement?.dataset?.k;
   app.innerHTML = html ?? todayScreen();
   if (shown !== location.hash) { scrollTo(0, 0); shown = location.hash; }
-  else if (focus) $(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
+  if (focus) $(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
   if ($('#figure')) startFigure();
   if ($('#left')) paintTimer();
 }
@@ -483,6 +541,15 @@ const actions = {
     render();
     say(`Set ${active + 1} logged: ${count}`);
   },
+  undo(arg) {
+    const { i } = ui, value = L.session(state, today).exercises[i].sets[+arg];
+    lastTouch = Date.now();
+    if (!save(L.undoSet(state, today, i, +arg))) return;
+    ui = { i, date: today, active: +arg, count: value, editing: false };
+    render();
+    say(`Set ${+arg + 1} is no longer logged`);
+  },
+  week(arg) { location.replace(weekLink(arg)); },
   timer() {
     const e = L.session(state, today).exercises[ui.i];
     timer = { i: ui.i, phases: makePhases(e, ui.count), p: 0, left: READY, held: [], running: false };

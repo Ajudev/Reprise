@@ -43,7 +43,7 @@ test('Saturday is optional only after a missed day, and never owed', () => {
   const short = trainAll(start('2026-12-21'), dec(21, 22, 23, 24));
   assert.equal(L.kindOf(short, '2026-12-26'), 'optional');
   assert.equal(L.kindOf(short, '2026-12-27'), 'rest');
-  assert.equal(L.weekView(short, '2026-12-26')[5].optional, 'Full body');
+  assert.equal(L.weekView(short, '2026-12-26')[5].session.name, 'Full body');
   assert.equal(L.weekView(short, '2026-12-26')[4].movedTo, '2026-12-28');
   assert.equal(L.upcoming(short, '2026-12-26').session.name, 'Full body');
   assert.equal(L.upcoming(train(short, '2026-12-26'), '2026-12-26').session.name, 'Conditioning');
@@ -55,6 +55,41 @@ test('stopping early counts, but a set logged as 0 does not', () => {
   const s = start('2026-12-21');
   assert.equal(L.session(L.logSet(s, '2026-12-21', 0, 0, 3), '2026-12-22').name, 'Legs');
   assert.equal(L.session(L.logSet(s, '2026-12-21', 0, 0, 0), '2026-12-22').name, 'Push');
+});
+
+test('any week can be viewed, and future weeks follow what has been done', () => {
+  const ids = (s, today, date) => L.weekView(s, today, date).map((r) => r.session?.workout ?? r.kind);
+  const s = trainAll(start('2026-12-14'), dec(14, 15, 16, 17, 18, 21));
+  // Tuesday still to do: next week carries on from Friday's workout.
+  assert.deepEqual(ids(s, '2026-12-22'), ['A6', 'B1', 'B2', 'B3', 'B4', 'rest', 'rest']);
+  assert.deepEqual(ids(s, '2026-12-22', '2026-12-28'), ['B5', 'B6', 'A1', 'A2', 'A3', 'rest', 'rest']);
+  // Doing Tuesday's workout changes nothing; missing it moves everything after it.
+  assert.deepEqual(ids(train(s, '2026-12-22'), '2026-12-22', '2026-12-28'), ['B5', 'B6', 'A1', 'A2', 'A3', 'rest', 'rest']);
+  assert.deepEqual(ids(s, '2026-12-23', '2026-12-28'), ['B4', 'B5', 'B6', 'A1', 'A2', 'rest', 'rest']);
+  // The plan matches what is really due once those days come.
+  let t = s;
+  for (const d of dec(22, 23, 24, 25, 28)) t = train(t, d);
+  assert.equal(t.days['2026-12-28'].workout, 'B5');
+  // Past weeks show what was logged, and when a missed workout was done.
+  assert.deepEqual(L.weekView(s, '2026-12-22', '2026-12-16').map((r) => r.done), [true, true, true, true, true, false, false]);
+  assert.deepEqual(ids(s, '2026-12-22', '2026-12-09'), ['before', 'before', 'before', 'before', 'before', 'rest', 'rest']);
+  const late = trainAll(start('2026-12-14'), dec(14, 15, 16, 17, 21));
+  const friday = L.dayView(late, '2026-12-22', '2026-12-18');
+  assert.deepEqual([friday.kind, friday.session.workout, friday.movedTo], ['missed', 'A5', '2026-12-21']);
+});
+
+test('undoing a set takes it back, and undoing them all clears the day', () => {
+  const s = start('2026-12-21'), day = '2026-12-21';
+  let t = L.logSet(L.logSet(s, day, 0, 0, 12), day, 1, 0, 9);
+  t = L.undoSet(t, day, 0, 0);
+  assert.deepEqual(t.days[day].exercises.slice(0, 2).map((e) => e.sets), [[null, null, null], [9, null, null]]);
+  t = L.undoSet(t, day, 1, 0);
+  assert.deepEqual(t.days, {});
+  assert.equal(L.longestStreak(t, day), 0);
+  assert.equal(L.session(t, '2026-12-22').name, 'Push'); // nothing was done, so it is still due
+  // A Saturday started by accident goes back to being optional.
+  const sat = trainAll(start('2026-12-21'), dec(21, 22, 23, 24));
+  assert.equal(L.kindOf(L.undoSet(L.logSet(sat, '2026-12-26', 0, 0, 5), '2026-12-26', 0, 0), '2026-12-26'), 'optional');
 });
 
 test('levels go up, hold and go down after a week', () => {

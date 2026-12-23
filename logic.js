@@ -69,9 +69,9 @@ function defaultVersion(state, name, date) {
 }
 
 /** The workout for a date: what was logged, or else what is due, ready to log. */
-export function session(state, date) {
+export function session(state, date, index = dueIndex(state, date)) {
   if (state.days[date]) return state.days[date];
-  const due = WORKOUTS[dueIndex(state, date)];
+  const due = WORKOUTS[index];
   return {
     workout: due.id, name: due.name,
     exercises: due.exercises.slice(0, LEVELS[state.level].count).map((ex) => ({
@@ -85,6 +85,13 @@ export function logSet(state, date, exercise, set, value, now = new Date()) {
   const day = structuredClone(session(state, date));
   day.exercises[exercise].sets[set] = value;
   return { ...state, days: { ...state.days, [date]: day }, lastLogged: now.toISOString() };
+}
+
+/** Takes a logged set back. A day with nothing left on it is dropped, as if it was never started. */
+export function undoSet(state, date, exercise, set, now = new Date()) {
+  const next = logSet(state, date, exercise, set, null, now);
+  if (next.days[date].exercises.every((e) => e.sets.every((v) => v === null))) delete next.days[date];
+  return next;
 }
 
 export function chooseVersion(state, date, exercise, version) {
@@ -123,21 +130,29 @@ export function upcoming(state, date) {
   return { date: key, session: session(state, key) };
 }
 
-export function weekView(state, today) {
-  let next = dueIndex(state, addDays(today, 1));
-  // Today's workout is still to do, so the days after it start one later.
-  if (kindOf(state, today) === 'workout' && !trained(state, today)) next++;
-  return span(monday(today), addDays(monday(today), 7)).map((date) => {
-    const row = { date, today: date === today, done: trained(state, date), kind: kindOf(state, date, today) };
-    if (row.done || (row.today && row.kind === 'workout')) return { ...row, session: session(state, date) };
-    if (row.kind !== 'workout') return row.kind === 'optional' && date >= today ? { ...row, optional: WORKOUTS[date === today ? dueIndex(state, date) : next % WORKOUTS.length].name } : { ...row, kind: 'rest' };
-    if (date < state.started) return { ...row, kind: 'before' };
-    if (date > today) return { ...row, name: WORKOUTS[next++ % WORKOUTS.length].name };
-    const doneOn = trainedDays(state).find((k) => k > date);
-    const movedTo = doneOn ?? (weekday(today) < SATURDAY ? today : upcoming(state, today).date);
-    return { ...row, kind: 'missed', name: WORKOUTS[dueIndex(state, date)].name, movedTo };
-  });
+/** Which workout falls on a date. After today, this assumes every workout before it gets done on time. */
+function planned(state, today, date) {
+  if (date <= today) return dueIndex(state, date);
+  const todayToDo = kindOf(state, today) === 'workout' && !trained(state, today) ? 1 : 0;
+  const between = span(addDays(today, 1), date).filter((k) => weekday(k) < SATURDAY).length;
+  return (dueIndex(state, addDays(today, 1)) + todayToDo + between) % WORKOUTS.length;
 }
+
+/** One day as seen from today: 'workout', 'optional', 'missed', 'rest', or 'before' the app was first used. */
+export function dayView(state, today, date) {
+  const row = { date, today: date === today, done: trained(state, date), kind: kindOf(state, date, today) };
+  const over = date < today && !row.done;
+  if (row.kind === 'rest' || (over && weekday(date) >= SATURDAY)) return { ...row, kind: 'rest' };
+  if (over && date < state.started) return { ...row, kind: 'before' };
+  row.session = session(state, date, planned(state, today, date));
+  if (!over) return row;
+  const doneOn = trainedDays(state).find((k) => k > date);
+  return { ...row, kind: 'missed', movedTo: doneOn ?? (weekday(today) < SATURDAY ? today : upcoming(state, today).date) };
+}
+
+/** Monday to Sunday of the week that `date` is in. */
+export const weekView = (state, today, date = today) =>
+  span(monday(date), addDays(monday(date), 7)).map((key) => dayView(state, today, key));
 
 /** Longest run of workout days with no missed weekday. Rest days neither add nor break. */
 export function longestStreak(state, today) {
@@ -205,7 +220,7 @@ export function checkIn(state, today) {
 
 // ---- backup
 
-const isDate = (k) => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && !Number.isNaN(+noon(k)) && addDays(k, 0) === k;
+export const isDate = (k) => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && !Number.isNaN(+noon(k)) && addDays(k, 0) === k;
 const isTime = (t) => typeof t === 'string' && !Number.isNaN(Date.parse(t));
 const isText = (s) => typeof s === 'string' && s.length > 0 && s.length < 200;
 const isLevel = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
