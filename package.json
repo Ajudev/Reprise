@@ -1,0 +1,10 @@
+{
+  "name": "fitness-tracker-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 4173",
+    "stamp": "node stamp.js",
+    "test": "node --test"
+  }
+}

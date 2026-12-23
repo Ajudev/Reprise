@@ -1,0 +1,552 @@
+// The screens. All rules live in logic.js; the figure is drawn by figure.js.
+import { EXERCISES, recommended } from './exercises.js';
+import { timeline, stage, draw } from './figure.js';
+import * as L from './logic.js';
+
+const KEY = 'room-workout'; // the app's first name, kept so that saved workouts and older backups still open
+const REST = 45, READY = 5, MINUTES_EACH = 5;
+const app = document.getElementById('app');
+const $ = (selector) => app.querySelector(selector);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const say = (text) => { document.getElementById('say').textContent = text; };
+const findExercise = (name) => EXERCISES.find((e) => e.name === name);
+
+// ---- saving
+
+let state = load();
+let today = L.localKey();
+let lastTouch = 0;
+
+function load() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(KEY);
+    return saved ? L.cleanState(JSON.parse(saved)) : L.emptyState();
+  } catch (error) {
+    // Never write over data that cannot be read: keep a copy, then start again.
+    if (saved) localStorage.setItem(`${KEY}-unreadable-${Date.now()}`, saved);
+    console.error(error);
+    alert('Your saved workouts could not be read. A copy has been kept on this device. You can restore a backup on the Backup screen.');
+    return L.emptyState();
+  }
+}
+
+function save(next) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    state = next;
+    return true;
+  } catch {
+    alert('This could not be saved. Your phone may be out of storage, or private browsing may be on.');
+    return false;
+  }
+}
+
+/** Moves to the new date, but not in the middle of a workout that runs past midnight. */
+function refreshDay() {
+  if (Date.now() - lastTouch > 36e5) today = L.localKey();
+  const next = L.checkIn(state, today);
+  if (JSON.stringify(next) !== JSON.stringify(state)) save(next);
+}
+
+// ---- shared pieces
+
+const icon = (d, size = 26, extra = '') => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const ICONS = {
+  today: '<circle cx="13" cy="13" r="9.5"/><circle cx="13" cy="13" r="3.4" fill="currentColor"/>',
+  week: '<path d="M4 7h18M4 13h18M4 19h18"/>',
+  history: '<path d="M4 6h18v16H4zM4 11h18M9 3v5M17 3v5"/>',
+  backup: '<path d="M13 3v13M8 11.5l5 5 5-5M4 18v4h18v-4"/>',
+  back: '<path d="M16 4l-9 9 9 9"/>', forward: '<path d="M10 4l9 9-9 9"/>',
+  minus: '<path d="M4 13h18"/>', plus: '<path d="M4 13h18M13 4v18"/>',
+};
+const mark = (kind) => ({
+  done: '<svg role="img" aria-label="Done" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="13" fill="#0F5C4A"/><path d="M7.5 13.5l3.7 3.7 7.3-8" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  now: '<svg role="img" aria-label="Next up" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="13" fill="#F28C28"/><path d="M10.5 8.2v9.6l7.5-4.8z" fill="#12241F"/></svg>',
+  todo: '<svg role="img" aria-label="To do" width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="11.75" stroke="#7E9088" stroke-width="2.5"/></svg>',
+}[kind]);
+const tabs = (current) => `<nav aria-label="Main">${['today', 'week', 'history', 'backup'].map((t) =>
+  `<a href="#${t}" ${t === current ? 'aria-current="page"' : ''}>${icon(ICONS[t])}${t[0].toUpperCase()}${t.slice(1)}</a>`).join('')}</nav>`;
+
+const isDone = (e) => e.sets.every((v) => v !== null);
+const doneCount = (s) => s.exercises.filter(isDone).length;
+/** The next exercise with a set to log, looking onward from `from` and then from the top. */
+const nextUp = (s, from = 0) => {
+  const order = s.exercises.map((_, i) => (from + i) % s.exercises.length);
+  return order.find((i) => !isDone(s.exercises[i])) ?? -1;
+};
+const unit = (e, n) => (e.unit === 'reps' ? (n === 1 ? 'rep' : 'reps') : n === 1 ? 'second' : 'seconds');
+const minutes = (n) => `about ${n * MINUTES_EACH} minutes`;
+
+// ---- today
+
+function exerciseRow(e, i, s, linked) {
+  const last = L.lastTime(state, e.name, today), short = e.unit === 'seconds' ? ' s' : '';
+  const list = (sets) => sets.map((v) => v ?? '–').join(', ') + short;
+  const note = isDone(e) ? `Done: ${list(e.sets)}` : e.sets.some((v) => v !== null) ? `So far: ${list(e.sets)}` : last ? `Last time: ${list(last.sets)}` : 'First time';
+  const kind = isDone(e) ? 'done' : linked && i === nextUp(s) ? 'now' : 'todo';
+  const inside = `${linked ? mark(kind) : ''}<span class="words"><b>${esc(e.name)}</b><span>${note}${e.perSide ? ', each side' : ''}</span></span><span class="target">3 × ${e.target}${short}</span>`;
+  return `<li>${linked ? `<a class="item" href="#exercise/${i}">${inside}</a>` : `<div class="item">${inside}</div>`}</li>`;
+}
+
+function todayScreen() {
+  const s = L.session(state, today), kind = L.kindOf(state, today), started = L.trained(state, today);
+  const total = s.exercises.length, done = doneCount(s), finished = done === total;
+  const long = L.format(today, { weekday: 'long', day: 'numeric', month: 'long' });
+  const moved = kind === 'workout' && L.weekday(today) < 5 && !finished && L.movedFrom(state, today);
+  const after = L.upcoming(state, today);
+  const afterText = `${esc(after.session.name)} on ${L.dayName(after.date)}`;
+  const go = (text) => `<a class="main-btn" href="#exercise/${nextUp(s)}">${text}</a>`;
+  let heading = s.name, line, bars = '', body, dock = '';
+
+  if (kind === 'workout') {
+    line = finished ? `All ${total} done` : started || done ? `${done} of ${total} done, ${minutes(total - done)} left` : `${total} exercises, ${minutes(total)}`;
+    const now = nextUp(s);
+    bars = `<div class="bars" aria-hidden="true">${s.exercises.map((e, i) => `<i class="${isDone(e) ? 'done' : i === now ? 'now' : ''}"></i>`).join('')}</div>`;
+    body = `<ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, s, true)).join('')}</ul>`;
+    dock = finished ? `<p>Done for today. Next: ${afterText}.</p>` : go(started ? 'Continue workout' : 'Start workout');
+  } else if (kind === 'optional') {
+    const missed = L.weekView(state, today).filter((r) => r.kind === 'missed').map((r) => L.dayName(r.date));
+    heading = 'Rest day';
+    line = `You missed ${missed.length > 1 ? `${missed.length} days` : missed[0]}. You can catch up today if you like.`;
+    body = `<div class="next"><h2 class="h2">Next: ${esc(s.name)}</h2><p class="sub">${total} exercises, ${minutes(total)}</p></div><ul class="list">${s.exercises.map((e, i) => exerciseRow(e, i, s, true)).join('')}</ul>`;
+    dock = `${go('Do next workout')}<p>Or rest. It will be waiting on Monday.</p>`;
+  } else {
+    heading = 'Rest day';
+    line = 'Nothing to do today.';
+    body = `<div class="next"><h2 class="h2">Next: ${esc(after.session.name)}</h2><p class="sub">${L.dayName(after.date)}, ${after.session.exercises.length} exercises, ${minutes(after.session.exercises.length)}</p></div><ul class="list">${after.session.exercises.map((e, i) => exerciseRow(e, i, after.session, false)).join('')}</ul>`;
+  }
+
+  const n = state.note;
+  const note = n ? `<section class="note"><h2 class="h2">Level ${n.to}: ${n.to > n.from ? 'more to do' : 'a bit lighter'}</h2><p>${esc(n.why)} Workouts are now ${L.LEVELS[n.to].text}.</p><button class="line-btn" data-do="noteSeen">OK</button></section>` : '';
+  return `<div class="screen"><header class="hero">
+<svg aria-hidden="true" width="390" height="280" viewBox="0 0 390 280" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="3"><circle cx="350" cy="120" r="92"/><path d="M350 0V280"/></svg>
+<p>${moved ? `${L.format(today, { weekday: 'short', day: 'numeric', month: 'long' })}, moved from ${L.dayName(moved)}` : long}</p>
+<h1 class="${heading.length > 16 ? 'long' : ''}">${esc(heading)}</h1><p>${line}</p>${bars}</header>
+<main>${note}${body}</main>${dock ? `<div class="dock">${dock}</div>` : ''}${tabs('today')}</div>`;
+}
+
+// ---- exercise
+
+const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+let playing = !quiet.matches, slow = false;
+let ui = {}; // the exercise on screen: { i, active, count, editing }
+const PLAY = 'M7 3.5v17l13-8.5z', PAUSE = 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z';
+
+function exerciseScreen(i) {
+  const s = L.session(state, today), e = s.exercises[i], ex = e && findExercise(e.name);
+  if (!ex || L.kindOf(state, today) === 'rest') return null;
+  if (ui.i !== i || ui.date !== today) {
+    const open = e.sets.indexOf(null), active = Math.max(0, open);
+    ui = { i, date: today, active, count: e.sets[active] ?? e.target, editing: false };
+  }
+  const last = L.lastTime(state, e.name, today), timed = e.unit === 'seconds';
+  const tip = { easier: ex.easier, standard: 'This is the version the figure shows.', harder: ex.harder }[e.version];
+  const next = nextUp(s, i), logged = e.sets[ui.active] !== null, count = `${ui.count} ${unit(e, ui.count)}`;
+  let buttons;
+  if (isDone(e) && !ui.editing) {
+    buttons = next === -1 ? '<a class="main-btn" href="#today">Finish workout</a>' : `<a class="main-btn" href="#exercise/${next}">Next: ${esc(s.exercises[next].name)}</a>`;
+  } else {
+    const text = logged ? `Change set ${ui.active + 1} to ${count}` : `Log ${count} for set ${ui.active + 1}`;
+    buttons = timed ? `<div class="pair"><button class="line-btn" data-do="log" data-k="log" aria-label="${text}">${logged ? 'Change to' : 'Log'} ${ui.count} s</button><button class="main-btn" data-do="timer" data-k="timer" ${ui.count ? '' : 'disabled'}>Start timer</button></div>`
+      : `<button class="main-btn" data-do="log" data-k="log">${text}</button>`;
+  }
+  return `<div class="screen"><header class="demo"><svg id="figure" role="img" aria-label="${esc(ex.name)}, animated figure" viewBox="0 0 390 280" fill="none" stroke-linecap="round" stroke-linejoin="round"></svg>
+<div class="topbar"><a class="back" href="#today">${icon(ICONS.back, 22)}Today</a><span>${i + 1} of ${s.exercises.length}</span></div>
+<button class="play" data-do="play" data-k="play" aria-label="${playing ? 'Pause' : 'Play'} animation"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="${playing ? PAUSE : PLAY}"/></svg></button>
+<button class="speed" data-do="speed" data-k="speed" aria-label="Animation speed: ${slow ? 'slow' : 'normal'}">${slow ? 'Slow' : 'Normal'}</button></header>
+<main class="move"><h1>${esc(ex.name)}</h1>
+<ol class="steps">${ex.steps.map((t, n) => `<li><span>${n + 1}</span><span>${esc(t)}</span></li>`).join('')}</ol>
+<div class="versions" role="group" aria-label="Difficulty">${L.VERSIONS.map((v) => `<button data-do="version" data-arg="${v}" data-k="${v}" aria-pressed="${v === e.version}">${v[0].toUpperCase()}${v.slice(1)}</button>`).join('')}</div>
+<p class="tip">${esc(tip)}</p>
+<p class="goal"><span>Recommended</span><b>${recommended(ex)}</b></p>
+<div class="sets">${e.sets.map((v, n) => `<button data-do="pickSet" data-arg="${n}" data-k="set${n}" class="${v === null ? '' : 'done'} ${n === ui.active && (ui.editing || !isDone(e)) ? 'on' : ''}" aria-label="Set ${n + 1}, ${v === null ? 'not logged' : `${v} ${unit(e, v)}`}${last ? `, last time ${last.sets[n] ?? 'not logged'}` : ''}"><span>Set ${n + 1}</span><b>${v ?? '–'}</b><small>${last ? `Last ${last.sets[n] ?? '–'}` : 'First time'}</small></button>`).join('')}</div>
+<div class="count"><button data-do="less" data-k="less" aria-label="Fewer ${e.unit}">${icon(ICONS.minus, 26, 'style="stroke-width:3.2"')}</button><p><b>${ui.count}</b>${unit(e, ui.count)}</p><button data-do="more" data-k="more" aria-label="More ${e.unit}">${icon(ICONS.plus, 26, 'style="stroke-width:3.2"')}</button></div>
+</main><div class="dock low">${buttons}</div></div>`;
+}
+
+let figure = null; // { name, line, st, t }
+let frame = 0, before = 0;
+
+function startFigure() {
+  const ex = findExercise(L.session(state, today).exercises[ui.i].name);
+  if (figure?.name !== ex.name) {
+    const line = timeline(ex);
+    figure = { name: ex.name, line, st: stage(ex, line), t: line.start };
+  }
+  before = 0;
+  paintFigure();
+  if (playing) frame = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  // Coming back from the background must not make the figure jump.
+  if (before) figure.t += Math.min(0.1, (now - before) / 1000) * (slow ? 0.45 : 1);
+  before = now;
+  paintFigure();
+  frame = requestAnimationFrame(tick);
+}
+
+function paintFigure() {
+  const step = paint($('#figure'), figure.line, figure.st, figure.t);
+  app.querySelectorAll('.steps li').forEach((li, i) => li.classList.toggle('on', i + 1 === step));
+}
+
+/** Draws one moment of an exercise and returns the step it belongs to. */
+function paint(svg, line, st, t) {
+  const { paths, step } = draw(line, st, t);
+  while (svg.childElementCount < paths.length) svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  paths.forEach((p, i) => {
+    const el = svg.children[i];
+    el.setAttribute('d', p.d);
+    el.setAttribute('fill', p.fill);
+    el.setAttribute('stroke', p.stroke);
+    el.setAttribute('stroke-width', p.w);
+  });
+  return step;
+}
+
+// ---- timer
+
+let timer = null; // { phases, p, left, end, running, held }
+let clock = 0, sound = null, lock = null;
+
+function makePhases(e, seconds) {
+  const open = e.sets.flatMap((v, k) => (v === null ? [k] : []));
+  const sets = ui.editing || !open.length ? [ui.active] : open;
+  const sides = e.perSide ? ['Left side', 'Right side'] : [''];
+  const work = sets.flatMap((set, n) => [
+    ...sides.flatMap((side, j) => [
+      ...(j ? [{ rest: true, secs: READY, title: 'Switch sides', sub: e.name }] : []),
+      { set, last: j === sides.length - 1, secs: seconds, title: e.name, sub: `${side ? `${side}, set` : 'Set'} ${set + 1} of 3` },
+    ]),
+    ...(n < sets.length - 1 ? [{ rest: true, secs: REST, title: 'Rest', sub: 'Breathe and shake it out' }] : []),
+  ]);
+  const phases = [{ rest: true, secs: READY, title: 'Get ready', sub: e.name }, ...work];
+  phases.forEach((p, i) => {
+    const n = phases[i + 1];
+    p.then = !n ? 'Then you are done' : `Then ${(n.rest ? n.title : n.sub).toLowerCase()}, ${n.secs} seconds`;
+  });
+  return phases;
+}
+
+function timerScreen(i) {
+  const s = L.session(state, today), e = s.exercises[i];
+  if (!timer || timer.i !== i || !e) return null;
+  const p = timer.phases[timer.p];
+  return `<div class="timer ${p.rest ? 'rest' : ''}"><div class="topbar"><a class="back" href="#exercise/${i}">${icon(ICONS.back, 22)}Stop</a><span>${i + 1} of ${s.exercises.length}</span></div>
+<h1 class="title">${esc(p.title)}</h1><p>${esc(p.sub)}</p>
+<div class="dial"><svg aria-hidden="true" viewBox="0 0 350 350" fill="none"><circle cx="175" cy="175" r="166" stroke="var(--track)" stroke-width="16"/><circle id="ring" cx="175" cy="175" r="166" stroke="#F28C28" stroke-width="16" pathLength="100" transform="rotate(-90 175 175)"/></svg><b id="left" role="timer" aria-label="Seconds left" class="${p.secs > 99 ? 'big' : ''}"></b></div>
+<p class="then">${esc(p.then)}</p>
+<div class="pair"><button class="line-btn" data-do="skip" data-k="skip">Skip</button><button class="main-btn" id="toggle" data-do="toggle" data-k="toggle"></button></div></div>`;
+}
+
+function paintTimer() {
+  const p = timer.phases[timer.p];
+  $('#left').textContent = timer.left;
+  $('#ring').setAttribute('stroke-dasharray', `${(timer.left / p.secs) * 100} 100`);
+  $('#toggle').textContent = timer.running ? 'Pause' : 'Resume';
+}
+
+function runTimer() {
+  timer.running = true;
+  timer.end = Date.now() + timer.left * 1000;
+  clearInterval(clock);
+  clock = setInterval(() => {
+    const left = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000));
+    if (left === timer.left) return;
+    timer.left = left;
+    if (left) paintTimer(); else endPhase();
+  }, 100);
+  // Keeps the screen on during a hold. Older iPhones without this just dim as usual.
+  navigator.wakeLock?.request('screen').then((l) => { lock?.release(); lock = l; if (!timer?.running) stopTimer(); }, () => {});
+}
+
+function stopTimer() {
+  clearInterval(clock);
+  if (timer) timer.running = false;
+  lock?.release();
+  lock = null;
+}
+
+function endPhase(skipped = false) {
+  const p = timer.phases[timer.p], i = timer.i;
+  if (!skipped) beep(p.rest ? 880 : 520);
+  if (!p.rest) {
+    timer.held.push(p.secs - timer.left);
+    if (p.last) {
+      // Two sides count as the shorter hold. A set skipped before it began is not logged.
+      const value = Math.min(...timer.held);
+      timer.held = [];
+      if (value > 0) {
+        lastTouch = Date.now();
+        save(L.logSet(state, today, i, p.set, value));
+        ui = {};
+      }
+    }
+  }
+  const { running } = timer;
+  if (!timer.phases[++timer.p]) {
+    location.replace(`#exercise/${i}`);
+    return;
+  }
+  timer.left = timer.phases[timer.p].secs;
+  render();
+  if (running) runTimer();
+  paintTimer();
+  say(`${timer.phases[timer.p].title}. ${timer.phases[timer.p].sub}`);
+}
+
+function beep(pitch) {
+  if (sound?.state !== 'running') return;
+  const tone = sound.createOscillator(), volume = sound.createGain(), t = sound.currentTime;
+  tone.frequency.value = pitch;
+  volume.gain.setValueAtTime(0.3, t);
+  volume.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  tone.connect(volume).connect(sound.destination);
+  tone.start(t);
+  tone.stop(t + 0.5);
+}
+
+// ---- week
+
+function weekScreen() {
+  const rows = L.weekView(state, today), first = rows[0].date, end = rows[6].date;
+  const month = (k) => L.format(k, { month: 'long' }), day = (k) => +k.slice(8);
+  const range = month(first) === month(end) ? `${day(first)} to ${day(end)} ${month(end)}` : `${day(first)} ${month(first)} to ${day(end)} ${month(end)}`;
+  const count = L.LEVELS[state.level].count;
+  const list = rows.map((r) => {
+    let name = r.name, note = `${count} exercises`;
+    if (r.session) {
+      name = r.session.name;
+      const total = r.session.exercises.length, done = doneCount(r.session);
+      note = done === total || !r.done ? `${total} exercises` : `${done} of ${total} exercises done`;
+    } else if (r.kind === 'missed') { note = `${name} moved to ${L.dayName(r.movedTo)}`; name = 'Missed'; }
+    else if (r.kind === 'before') { name = 'Before you started'; note = 'No workout'; }
+    else if (r.kind !== 'workout') { name = 'Rest day'; note = r.optional ? `Optional: ${r.optional}` : 'No workout'; }
+    const inside = `<span class="date">${L.format(r.date, { weekday: 'short' })}<b>${day(r.date)}</b></span><span class="words"><b>${esc(name)}</b><span>${esc(note)}</span></span>${r.done ? mark('done') : ''}${r.today ? '<em>Today</em>' : ''}`;
+    return `<li class="${r.today ? 'today' : ''} ${r.session || r.kind === 'workout' ? '' : 'off'}">${r.today ? `<a href="#today">${inside}</a>` : `<div>${inside}</div>`}</li>`;
+  }).join('');
+  return `<div class="screen"><main class="page" style="padding-left:0;padding-right:0;padding-bottom:0"><div style="padding:0 20px 16px"><h1 class="title">This week</h1>
+<p class="sub">${range}, ${rows.filter((r) => r.done).length} of 5 workouts done<br>Level ${state.level} of 5: ${L.LEVELS[state.level].text}</p></div><ul class="week">${list}</ul></main>${tabs('week')}</div>`;
+}
+
+// ---- history
+
+let shownMonth = null; // 'YYYY-MM', or null for this month
+
+function historyScreen() {
+  const month = shownMonth ?? today.slice(0, 7), first = `${month}-01`;
+  const days = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const week = L.weekView(state, today).filter((r) => r.done).length, streak = L.longestStreak(state, today);
+  const cells = Array.from({ length: days }, (_, i) => {
+    const key = L.addDays(first, i), done = L.trained(state, key);
+    return `<span class="${done ? 'done' : ''} ${key === today ? 'today' : ''}" ${i ? '' : `style="grid-column:${L.weekday(first) + 1}"`}>${i + 1}${done ? '<i class="hidden">, workout done</i>' : ''}</span>`;
+  }).join('');
+  const recent = L.trainedDays(state).reverse().slice(0, 10).map((key) => {
+    const s = state.days[key], sets = s.exercises.flatMap((e) => e.sets);
+    return `<li><span class="words"><b>${esc(s.name)}</b><span>${L.format(key, { weekday: 'long', day: 'numeric', month: 'long' })}</span></span><em>${sets.filter((v) => v !== null).length} of ${sets.length} sets</em></li>`;
+  }).join('');
+  return `<div class="screen"><main class="page"><h1 class="title">History</h1>
+<p class="stat"><b>${week}</b><span>of 5 workouts this week<br><span>Longest streak: ${plural(streak, 'workout day')}</span></span></p>
+<div class="month"><h2 class="h2" id="month">${L.format(first, { month: 'long', year: 'numeric' })}</h2><button data-do="month" data-arg="-1" data-k="prev" aria-label="Previous month" ${month <= (state.started ?? today).slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.back, 22)}</button><button data-do="month" data-arg="1" data-k="next" aria-label="Next month" ${month >= today.slice(0, 7) ? 'disabled' : ''}>${icon(ICONS.forward, 22)}</button></div>
+<div class="grid" role="group" aria-labelledby="month">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<small aria-hidden="true">${d}</small>`).join('')}${cells}</div>
+<h2 class="h2" style="margin:16px 0 4px;font-size:18px">Recent workouts</h2>${recent ? `<ul class="log">${recent}</ul>` : '<p class="sub">Your finished workouts will show here.</p>'}</main>${tabs('history')}</div>`;
+}
+
+// ---- backup
+
+let found = null; // { data } read from a file and waiting for a yes, or { error }
+
+function backupScreen() {
+  const waiting = L.notBackedUp(state);
+  const ago = state.lastBackup && L.daysBetween(L.localKey(new Date(state.lastBackup)), today);
+  const last = !state.lastBackup ? 'Never' : ago < 1 ? 'Today' : ago === 1 ? 'Yesterday' : `${ago} days ago`;
+  const status = !waiting ? (state.lastBackup ? 'Everything is backed up.' : 'No workouts to back up yet.')
+    : `${plural(waiting, 'workout')} ${state.lastBackup ? 'since then ' : ''}${waiting === 1 ? 'is' : 'are'} not backed up.`;
+  let restore = `<h2 class="h2">Restore</h2><p>You will see what is in the file before it replaces anything on this device.</p>${found?.error ? `<p class="error" role="alert">${esc(found.error)} Nothing on this device has changed.</p>` : ''}<button class="line-btn" data-do="pickFile" data-k="pick">Choose a backup file</button>`;
+  if (found?.data) {
+    const keys = L.trainedDays(found.data), here = L.trainedDays(state).length, date = (k) => L.format(k, { day: 'numeric', month: 'long', year: 'numeric' });
+    restore = `<div class="found"><h2 class="h2">Restore this backup?</h2><p>It has ${plural(keys.length, 'workout')}${keys.length ? `, from ${date(keys[0])} to ${date(keys.at(-1))}` : ''}, at level ${found.data.level}. ${here ? `It replaces the ${plural(here, 'workout')} on this device, and that cannot be undone.` : 'There are no workouts on this device to replace.'}</p><div class="pair"><button class="line-btn" data-do="cancelRestore">Cancel</button><button class="main-btn" data-do="restore">${here ? 'Replace' : 'Restore'}</button></div></div>`;
+  }
+  return `<div class="screen"><main class="page"><h1 class="title">Backup</h1><p class="sub" style="font-size:17px;line-height:24px">Your workouts are stored only on this device.</p>
+<section class="card"><h2>Last backup</h2><p class="big">${last}</p><p>${status}</p><button class="main-btn" data-do="export" data-k="export">Export backup</button><p style="font-size:15px">Saves all your data as one JSON file. Keep it in Files or iCloud Drive.</p></section>
+<section class="part">${restore}<input type="file" id="file" class="hidden" tabindex="-1" aria-hidden="true" accept=".json,application/json"></section>
+<section class="part last"><h2 class="h2" style="font-size:16px">Before you delete the app</h2><p style="margin-top:4px">Removing it from your home screen erases your workouts. Export a backup first.</p></section></main>${tabs('backup')}</div>`;
+}
+
+async function exportBackup() {
+  const now = new Date(), name = `reprise-${L.localKey(now)}.json`;
+  const file = new File([L.makeBackup(state, now)], name, { type: 'application/json' });
+  // Phones get the share sheet, which has "Save to Files". Computers get a download.
+  if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (error) {
+      if (error.name !== 'AbortError') alert('The backup could not be shared. Please try again.');
+      return;
+    }
+  } else {
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
+  }
+  save({ ...state, lastBackup: now.toISOString() });
+  say('Backup exported');
+  render();
+}
+
+app.addEventListener('change', async (event) => {
+  if (event.target.id !== 'file' || !event.target.files[0]) return;
+  try { found = { data: L.readBackup(await event.target.files[0].text()) }; } catch (error) { found = { error: error.message }; }
+  render();
+});
+
+// ---- first launch
+
+const onPhoneBrowser = /iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone;
+let stayInBrowser = false;
+
+function installScreen() {
+  return `<main class="ask"><h1>Add this to your home screen first</h1>
+<p>The home screen app keeps its own workouts. Anything you log here in the browser will not move across.</p>
+<ol><li>Tap the Share button.</li><li>Choose Add to Home Screen.</li><li>Open Reprise from your home screen.</li></ol>
+<div class="end"><button class="line-btn" data-do="stay">Use it in the browser</button></div></main>`;
+}
+
+function questionScreen() {
+  const back = !!state.started;
+  return `<main class="ask"><h1>${back ? 'Welcome back. Have you exercised in the last 2 weeks?' : 'Have you exercised in the last 2 weeks?'}</h1>
+<p>${back ? 'Nothing has been logged here for a while. ' : ''}Any exercise counts. This sets how much you start with, and it adjusts each week.</p>
+<div class="end"><button class="main-btn" data-do="answer" data-arg="yes">Yes</button><button class="line-btn" data-do="answer" data-arg="no">No, start light</button>${back ? '' : '<button style="min-height:44px;text-decoration:underline" data-do="toBackup">I have a backup to restore</button>'}</div></main>`;
+}
+
+// ---- moving around
+
+let shown = '';
+
+function render() {
+  cancelAnimationFrame(frame);
+  const [name, arg] = location.hash.slice(1).split('/');
+  if (name !== 'timer' && timer) { stopTimer(); timer = null; }
+  if (!['exercise', 'timer'].includes(name)) refreshDay();
+  if (name !== 'exercise' && name !== 'timer') ui = {};
+  if (name !== 'backup') found = null;
+  if (name !== 'history') shownMonth = null;
+
+  let html;
+  if (name === 'backup') html = backupScreen();
+  else if (onPhoneBrowser && !stayInBrowser && !state.started) html = installScreen();
+  else if (L.needsQuestion(state, today)) html = questionScreen();
+  else html = { exercise: () => exerciseScreen(+arg), timer: () => timerScreen(+arg), week: weekScreen, history: historyScreen }[name]?.();
+  if (html === null) { location.replace(name === 'timer' ? `#exercise/${+arg || 0}` : '#today'); return; }
+
+  const focus = document.activeElement?.dataset?.k;
+  app.innerHTML = html ?? todayScreen();
+  if (shown !== location.hash) { scrollTo(0, 0); shown = location.hash; }
+  else if (focus) $(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
+  if ($('#figure')) startFigure();
+  if ($('#left')) paintTimer();
+}
+
+const step = () => (L.session(state, today).exercises[ui.i].unit === 'seconds' ? 5 : 1);
+const setCount = (n) => {
+  ui.count = Math.min(999, Math.max(0, n));
+  if (isDone(L.session(state, today).exercises[ui.i])) ui.editing = true;
+  render();
+  say(String(ui.count));
+};
+
+const actions = {
+  noteSeen() { save({ ...state, note: null }); render(); },
+  stay() { stayInBrowser = true; render(); },
+  toBackup() { location.hash = 'backup'; },
+  answer(arg) {
+    save(L.answer(state, today, arg === 'yes'));
+    navigator.storage?.persist?.();
+    render();
+  },
+  play() { playing = !playing; render(); },
+  speed() { slow = !slow; render(); },
+  version(arg) { lastTouch = Date.now(); save(L.chooseVersion(state, today, ui.i, arg)); render(); },
+  less() { setCount(ui.count - step()); },
+  more() { setCount(ui.count + step()); },
+  pickSet(arg) {
+    const e = L.session(state, today).exercises[ui.i];
+    Object.assign(ui, { active: +arg, count: e.sets[+arg] ?? e.target, editing: e.sets[+arg] !== null });
+    render();
+  },
+  log() {
+    const { i, active, count } = ui;
+    lastTouch = Date.now();
+    if (!save(L.logSet(state, today, i, active, count))) return;
+    ui = {};
+    render();
+    say(`Set ${active + 1} logged: ${count}`);
+  },
+  timer() {
+    const e = L.session(state, today).exercises[ui.i];
+    timer = { i: ui.i, phases: makePhases(e, ui.count), p: 0, left: READY, held: [], running: false };
+    // iPhones only allow sound that starts from a tap.
+    sound ??= window.AudioContext ? new AudioContext() : null;
+    sound?.resume();
+    location.hash = `timer/${ui.i}`;
+    runTimer();
+  },
+  toggle() {
+    if (timer.running) stopTimer(); else runTimer();
+    paintTimer();
+  },
+  skip() { endPhase(true); },
+  month(arg) {
+    const [y, m] = (shownMonth ?? today).split('-').map(Number);
+    shownMonth = new Date(Date.UTC(y, m - 1 + +arg, 1)).toISOString().slice(0, 7);
+    render();
+  },
+  export: exportBackup,
+  pickFile() { $('#file').click(); },
+  cancelRestore() { found = null; render(); },
+  restore() {
+    if (!save(found.data)) return;
+    found = null;
+    location.hash = 'today';
+  },
+};
+
+app.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-do]');
+  if (button) actions[button.dataset.do](button.dataset.arg);
+});
+addEventListener('hashchange', render);
+// Opened again after hours in the background: it may be a new day.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (timer?.running) runTimerAgain(); else render();
+});
+// Another tab saved something: use that instead of writing over it.
+addEventListener('storage', (event) => { if (event.key === KEY) { state = load(); render(); } });
+quiet.addEventListener('change', () => { playing = !quiet.matches; render(); });
+
+/** The phone drops the wake lock in the background; the end time still holds. */
+function runTimerAgain() {
+  const { end } = timer;
+  runTimer();
+  timer.end = end;
+}
+
+/** The opening screen. app.css shows it only in the home screen app, and fades it out. */
+function playIntro() {
+  const intro = document.getElementById('intro'), svg = intro.querySelector('svg');
+  if (getComputedStyle(intro).display === 'none') return;
+  const ex = findExercise('Marching high knees'), line = timeline(ex), st = stage(ex, line), start = performance.now();
+  const next = (now) => {
+    paint(svg, line, st, line.start + (now - start) / 1000);
+    if (!quiet.matches && intro.isConnected && now - start < 3000) requestAnimationFrame(next);
+  };
+  next(start);
+  intro.addEventListener('click', () => intro.remove());
+}
+
+render();
+playIntro();
+// Offline use. Skipped on localhost so that edits show up straight away.
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');
