@@ -1,12 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
+import { findExercise } from '../exercises.js';
 
 // 2026-12-07, -14, -21 and -28 are Mondays.
-const start = (date, active = true) => L.answer(L.emptyState(), date, active);
-/** Logs every set of the day's workout at `share` of its target. */
-const train = (state, date, share = 1) => L.session(state, date).exercises.reduce(
-  (s, e, i) => [0, 1, 2].reduce((t, k) => L.logSet(t, date, i, k, Math.round(e.target * share)), s), state);
+const person = (more = {}) => ({ goal: 'general', fitness: 'intermediate', age: null, height: null, weight: null, ...more });
+const start = (date, more) => L.setProfile(L.emptyState(), date, person(more));
+/** Logs every set of the day's workout at `share` of its target, and rates each exercise if told to. */
+const train = (state, date, share = 1, rating = null) => L.session(state, date).exercises.reduce((s, e, i) => {
+  const logged = e.sets.reduce((t, _, k) => L.logSet(t, date, i, k, Math.round(e.target * share)), s);
+  return rating ? L.rate(logged, date, i, rating) : logged;
+}, state);
 const trainAll = (state, dates, share) => dates.reduce((s, d) => train(s, d, share), state);
 const dec = (...days) => days.map((d) => `2026-12-${String(d).padStart(2, '0')}`);
 
@@ -92,50 +96,122 @@ test('undoing a set takes it back, and undoing them all clears the day', () => {
   assert.equal(L.kindOf(L.undoSet(L.logSet(sat, '2026-12-26', 0, 0, 5), '2026-12-26', 0, 0), '2026-12-26'), 'optional');
 });
 
-test('levels go up, hold and go down after a week', () => {
-  const next = (dates, share) => L.checkIn(trainAll(start('2026-12-07'), dates, share), '2026-12-14');
-  assert.equal(next(dec(7, 8, 9, 10), 1).level, 3);
-  assert.match(next(dec(7, 8, 9, 10), 1).note.why, /4 days and reached 100%/);
-  assert.equal(next(dec(7, 8, 10, 11, 12), 1).level, 3); // Saturday counts
-  assert.equal(next(dec(7, 8, 9), 1).level, 2);
-  assert.equal(next(dec(7, 8, 9, 10), 0.6).level, 2);
-  assert.equal(next(dec(7, 8), 0.3).level, 1);
-  const once = next(dec(7, 8, 9, 10), 1);
-  assert.equal(L.checkIn(once, '2026-12-16').level, 3); // a week is only checked once
+const names = (state, date) => L.session(state, date).exercises.map((e) => e.name);
+const amount = (state, date) => L.session(state, date).exercises.reduce((n, e) => n + e.target * e.sets.length, 0);
+const tiers = (state, date) => names(state, date).map((n) => findExercise(n).tier);
+
+test('the fitness level sets the number of exercises, sets, versions and how hard they are', () => {
+  const at = (fitness) => { const s = start('2026-12-07', { fitness }); return [L.session(s, '2026-12-07').exercises, tiers(s, '2026-12-07')]; };
+  const [beginner, easy] = at('beginner');
+  assert.equal(beginner.length, 4);
+  assert.ok(beginner.every((e) => e.sets.length === 2 && e.version === 'easier' && e.target <= Math.ceil((findExercise(e.name).reps ?? findExercise(e.name).secs) * 0.5)));
+  assert.deepEqual(easy, [1, 1, 1, 1]);
+  const [middle, medium] = at('intermediate');
+  assert.deepEqual([middle.length, middle[0].sets.length, middle[0].target, Math.max(...medium)], [6, 3, 10, 2]);
+  const [advanced, hard] = at('advanced');
+  assert.deepEqual([advanced.length, Math.max(...hard)], [8, 3]);
+  assert.ok(advanced.some((e) => e.version === 'harder'));
 });
 
-test('a break of 8 to 14 days drops one level, once; longer asks again', () => {
-  const s = { ...train(start('2026-12-07'), '2026-12-07'), level: 4 };
-  assert.equal(L.checkIn(s, '2026-12-14').level, 4);
-  const eased = L.checkIn(s, '2026-12-15');
-  assert.equal(eased.level, 3);
-  assert.equal(L.checkIn(eased, '2026-12-16').level, 3);
-  assert.equal(L.needsQuestion(eased, '2026-12-21'), false);
-  assert.equal(L.needsQuestion(eased, '2026-12-22'), true);
-  assert.equal(L.answer(s, '2026-12-22', true).level, 3);
-  assert.equal(L.answer(eased, '2026-12-22', true).level, 3); // not lowered twice for one break
-  assert.equal(L.answer(s, '2026-12-22', false).level, 1);
-  assert.equal(L.needsQuestion(L.answer(s, '2026-12-22', false), '2026-12-22'), false);
-  assert.equal(L.needsQuestion(L.emptyState(), '2026-12-22'), true);
+test('age, height and weight only make the start gentler', () => {
+  const total = (more) => amount(start('2026-12-07', more), '2026-12-07');
+  assert.equal(total({ age: 25, height: 180, weight: 72 }), total());
+  assert.ok(total({ age: 62 }) < total());
+  assert.ok(total({ height: 170, weight: 95 }) < total());
+  assert.equal(total({ weight: 95 }), total()); // weight says nothing without height
 });
 
-test('each level sets the number of exercises and the version', () => {
-  const at = (level) => L.session({ ...start('2026-12-07'), level }, '2026-12-07').exercises;
-  assert.deepEqual([1, 2, 3, 4, 5].map((n) => at(n).length), [5, 6, 8, 10, 10]);
-  assert.equal(at(1)[0].version, 'easier');
-  assert.equal(at(2)[0].version, 'standard');
-  assert.equal(at(5)[0].version, 'standard');
-  const hit = { ...train(start('2026-12-07'), '2026-12-07'), level: 5 };
-  hit.days['2026-12-24'] = { ...hit.days['2026-12-07'], workout: 'B6' };
-  assert.equal(L.session(hit, '2026-12-25').exercises[0].version, 'harder');
+test('the goal changes the mix', () => {
+  const lose = start('2026-12-07', { goal: 'lose' }), last = (d) => findExercise(names(lose, d).at(-1)).area;
+  assert.equal(last('2026-12-07'), 'cardio');
+  assert.equal(names(lose, '2026-12-07').length, 6);
+  const areas = (goal) => names({ ...start('2026-12-07', { goal }), days: { '2026-12-06': { workout: 'A5', name: 'x', exercises: [{ sets: [1] }] } } }, '2026-12-07').filter((n) => findExercise(n).area === 'cardio').length;
+  assert.ok(areas('strength') < areas('general'));
+  assert.deepEqual(['lose', 'general', 'strength'].map((goal) => L.restSeconds(start('2026-12-07', { goal }))), [30, 45, 60]);
 });
 
-test('a chosen version is remembered until the usual one is picked again', () => {
-  let s = L.chooseVersion(train(start('2026-12-21'), '2026-12-21'), '2026-12-21', 0, 'harder');
-  assert.equal(s.days['2026-12-21'].exercises[0].version, 'harder');
+test('a rating changes that exercise, similar ones and the next workout', () => {
+  const s = start('2026-12-07'), day = '2026-12-07', next = '2026-12-08';
+  const after = (rating) => train(s, day, 1, rating);
+  assert.ok(amount(after('hard'), next) < amount(after('right'), next));
+  assert.ok(amount(after('easy'), next) > amount(after('right'), next));
+  assert.ok(L.formOn(after('hard'), next).scores.push < 55 && L.formOn(after('easy'), next).scores.push > 55);
+  assert.match(L.reason(after('hard'), next), /too hard/);
+  assert.equal(L.reason(after('right'), next), null);
+  // Only what felt hard drops on top of the others.
+  const one = L.rate(after('right'), day, 0, 'hard'), form = L.formOn(one, next);
+  assert.deepEqual([form.extra['Push-ups'], form.extra['Plank shoulder taps'], form.mood], [-12, 0, 'right']);
+  // Undoing or changing it puts everything back.
+  assert.deepEqual(L.formOn(L.rate(one, day, 0, 'right'), next), L.formOn(after('right'), next));
+  assert.equal(L.undoSet(one, day, 0, 2).days[day].exercises[0].rating, undefined);
+  // The change is for the next workout; the plan after it is back to normal.
+  assert.equal(L.dayView(after('hard'), day, next).session.exercises[0].target, L.session(after('hard'), next).exercises[0].target);
+});
+
+test('with no rating, the reps that were logged decide', () => {
+  const e = (sets, rating) => ({ target: 10, sets, ...(rating && { rating }) });
+  assert.deepEqual([e([5, 5, 5]), e([10, 9, 8]), e([15, 15, 15]), e([5, 5, 5], 'right'), e([null, null, null]), e([10, null, null])].map(L.feelOf),
+    ['hard', 'right', 'easy', 'right', null, 'right']);
+});
+
+test('a beginner builds up to the hard exercises, a little at a time', () => {
+  let s = start('2026-12-07', { fitness: 'beginner' }), date = '2026-12-07', before = 0;
+  const hardest = [], count = [];
+  for (let n = 0; n < 60; date = L.addDays(date, 1)) {
+    if (L.weekday(date) > 4) continue;
+    const now = L.levelOn(s, date).level;
+    assert.ok(now >= before && now <= before + 1 || n === 0, `level jumped from ${before} to ${now}`);
+    before = now;
+    hardest.push(Math.max(...tiers(s, date)));
+    count.push(names(s, date).length);
+    s = train(s, date, 1, 'right');
+    n++;
+  }
+  assert.equal(Math.max(...hardest.slice(0, 12)), 1);
+  assert.equal(hardest.slice(-6).includes(3), true);
+  assert.deepEqual([count[0], count.at(-1) >= 7], [4, true]);
+});
+
+test('nothing repeats among 12 workouts in a row, for any goal', () => {
+  for (const goal of Object.keys(L.GOALS)) for (const fitness of Object.keys(L.FITNESS)) {
+    let s = start('2026-12-07', { goal, fitness }), date = '2026-12-07';
+    const seen = [];
+    for (let n = 0; n < 12; date = L.addDays(date, 1)) if (L.weekday(date) < 5) { seen.push(...names(s, date)); s = train(s, date, 1, 'right'); n++; }
+    assert.equal(new Set(seen).size, seen.length);
+  }
+});
+
+test('a break starts lighter: a little after 8 days, more after two weeks', () => {
+  const s = train(start('2026-12-07'), '2026-12-07', 1, 'right'), push = (date) => L.formOn(s, date).scores.core;
+  assert.deepEqual([push('2026-12-14'), push('2026-12-15'), push('2026-12-22')], [55, 47, 35]);
+  assert.match(L.reason(s, '2026-12-15'), /7 days off/);
+});
+
+test('changing the goal keeps progress, a new fitness level starts again', () => {
+  const s = train(start('2026-12-07', { fitness: 'beginner' }), '2026-12-07', 1, 'easy');
+  const goal = L.setProfile(s, '2026-12-08', person({ fitness: 'beginner', goal: 'lose' }));
+  assert.deepEqual(L.formOn(goal, '2026-12-08').scores, L.formOn(s, '2026-12-08').scores);
+  assert.equal(L.formOn(L.setProfile(s, '2026-12-08', person()), '2026-12-08').scores.push, 55);
+});
+
+test('a chosen version is remembered until the usual one is picked again or a rating rules it out', () => {
+  const day = '2026-12-21';
+  let s = L.chooseVersion(train(start(day), day), day, 0, 'harder');
+  assert.equal(s.days[day].exercises[0].version, 'harder');
   assert.deepEqual(s.choices, { 'Push-ups': 'harder' });
-  s = L.chooseVersion(s, '2026-12-21', 0, 'standard');
+  assert.deepEqual(L.rate(s, day, 0, 'easy').choices, { 'Push-ups': 'harder' });
+  assert.deepEqual(L.rate(s, day, 0, 'hard').choices, {});
+  s = L.chooseVersion(s, day, 0, 'standard');
   assert.deepEqual(s.choices, {});
+});
+
+test('data from the first version carries over and asks the setup questions', () => {
+  const old = { version: 1, started: '2026-12-21', asked: '2026-12-21', checked: '2026-12-21', eased: null, level: 2, note: { from: 2, to: 3, why: 'x' }, choices: { Squats: 'easier' },
+    days: { '2026-12-21': { workout: 'A1', name: 'Push', exercises: [{ name: 'Push-ups', version: 'standard', unit: 'reps', target: 10, perSide: false, sets: [10, 9, null] }] } }, lastLogged: '2026-12-21T10:00:00.000Z', lastBackup: null };
+  const s = L.cleanState(old);
+  assert.deepEqual([s.version, s.profile, s.started, s.choices.Squats], [2, null, '2026-12-21', 'easier']);
+  assert.deepEqual(s.days, old.days);
+  assert.equal(L.session(L.setProfile(s, '2026-12-22', person()), '2026-12-22').name, 'Legs');
 });
 
 test('streaks skip weekends and stop at a missed weekday', () => {
@@ -145,16 +221,18 @@ test('streaks skip weekends and stop at a missed weekday', () => {
 });
 
 test('a backup restores exactly, and damaged files are refused', () => {
-  const s = L.chooseVersion(trainAll(start('2026-12-21'), dec(21, 22)), '2026-12-22', 1, 'harder');
+  const s = L.chooseVersion(train(trainAll(start('2026-12-21', { age: 30, height: 180, weight: 80.5 }), dec(21)), '2026-12-22', 1, 'hard'), '2026-12-22', 1, 'harder');
   const text = L.makeBackup(s, new Date('2026-12-22T20:00:00Z'));
   assert.deepEqual(L.readBackup(text), { ...s, lastBackup: '2026-12-22T20:00:00.000Z' });
   const broken = (change) => { const f = JSON.parse(text); change(f); return () => L.readBackup(JSON.stringify(f)); };
   assert.throws(() => L.readBackup('hello'), /not a backup file/);
   assert.throws(() => L.readBackup('null'), /not a backup from this app/);
   assert.throws(broken((f) => { delete f.data.days; }), /damaged/);
-  assert.throws(broken((f) => { f.data.level = 9; }), /damaged/);
+  assert.throws(broken((f) => { f.data.profile.fitness = 'toString'; }), /damaged/);
   assert.throws(broken((f) => { f.data.days['2026-02-31'] = f.data.days['2026-12-21']; }), /damaged/);
   assert.throws(broken((f) => { f.data.days['2026-12-21'].exercises[0].sets = ['<b>', 1, 2]; }), /2026-12-21/);
+  assert.throws(broken((f) => { f.data.profile.age = 4; }), /damaged/);
+  assert.throws(broken((f) => { f.data.days['2026-12-22'].exercises[0].rating = 'awful'; }), /2026-12-22/);
   assert.throws(() => L.readBackup(L.makeBackup(L.emptyState())), /empty/);
 });
 

@@ -52,10 +52,10 @@ const push = (name, base, low, steps, easier, harder, more = {}) => ({
 export const PLAN = {
   A: {
     mon: [
-      push('Push-ups', { h: [4, 1, 22] }, {}, ['Start in a high plank, hands under shoulders', 'Lower your chest close to the floor', 'Push back up, body in one line'], 'Rest your knees on the floor.', 'Take 3 seconds to lower.'),
+      push('Push-ups', { h: [4, 1, 22] }, {}, ['Start in a high plank, hands under shoulders', 'Lower your chest close to the floor', 'Push back up, body in one line'], 'Put your hands on a sturdy desk, or rest your knees on the floor.', 'Take 3 seconds to lower.'),
       { name: 'Pike push-ups', reps: 8, lit: 'a', steps: ['Push your hips up into an upside-down V', 'Bend your elbows, head toward the floor', 'Push back up'], easier: 'Lower only halfway.', harder: 'Walk your feet closer to your hands.',
         base: { hip: [-28, 89, 0], pitch: -47, h: [20, 1, 18], f: [-58, 13, 9], tip: 1, ...KNEES_AHEAD }, poses: [[1, {}], [2, { hip: [-26, 79, 0], pitch: -56 }, 'a', 1.2], [3, {}]] },
-      push('Close-grip push-ups', { h: [3, 1, 8], e: TUCKED }, {}, ['Start in a high plank, hands close together', 'Lower with elbows brushing your ribs', 'Push back up'], 'Rest your knees on the floor.', 'Pause for 2 seconds at the bottom.', { reps: 8, yaw: 0.8 }),
+      push('Close-grip push-ups', { h: [3, 1, 8], e: TUCKED }, {}, ['Start in a high plank, hands close together', 'Lower with elbows brushing your ribs', 'Push back up'], 'Put your hands on a sturdy desk, or rest your knees on the floor.', 'Pause for 2 seconds at the bottom.', { reps: 8, yaw: 0.8 }),
       { name: 'Plank shoulder taps', reps: 20, steps: ['Start in a high plank, feet wide', 'Tap one shoulder with the opposite hand', 'Switch hands, keeping your hips still'], easier: 'Rest your knees on the floor.', harder: 'Bring your feet together.', yaw: 0.75,
         base: { ...PLANK, f: [-125, 13, 18] }, poses: [[1, {}], [2, { rh: B(-2, 12, -30) }, 'ra', 0.6], [1, {}, '', 0.5, 0.1], [3, { lh: B(-2, 12, -30) }, 'la', 0.6]] },
       { name: 'Wall push-ups', reps: 12, lit: 'a', steps: ['Stand at arm’s length, hands on the wall', 'Bend your elbows, chest toward the wall', 'Push back to straight arms'], easier: 'Stand closer to the wall.', harder: 'Step your feet farther back.', yaw: -0.5, wall: 68,
@@ -183,7 +183,7 @@ export const PLAN = {
   },
   B: {
     mon: [
-      push('Wide push-ups', { h: [3, 1, 34] }, {}, ['High plank, hands wider than shoulders', 'Lower your chest between your hands', 'Push back up'], 'Rest your knees on the floor.', 'Pause for 2 seconds at the bottom.', { yaw: 0.85 }),
+      push('Wide push-ups', { h: [3, 1, 34] }, {}, ['High plank, hands wider than shoulders', 'Lower your chest between your hands', 'Push back up'], 'Put your hands on a sturdy desk, or rest your knees on the floor.', 'Pause for 2 seconds at the bottom.', { yaw: 0.85 }),
       { name: 'Hindu push-ups', reps: 6, lit: 'a', steps: ['Start with hips high, like a down dog', 'Bend your elbows and swoop your chest low', 'Slide forward and lift your chest', 'Push your hips back up to the start'], easier: 'Skip the low swoop and move hips only.', harder: 'Reverse the swoop on the way back.',
         base: PLANK, poses: [[4, DOG, 'a l', 1.3, 0.5, 1], [2, { hip: [-44, 21, 0], pitch: -1, e: TUCKED }, 'a', 1.2, 0], [3, { hip: [-43, 16, 0], pitch: 38, curl: -18, nod: -12 }, 'a', 1, 0.6]] },
       { name: 'Sphinx push-ups', reps: 8, lit: 'a', steps: ['Start on your forearms in a plank', 'Press through your palms to straighten your arms', 'Lower your elbows back down together'], easier: 'Rest your knees on the floor.', harder: 'Hover your elbows just off the floor.',
@@ -317,7 +317,101 @@ export const PLAN = {
 
 export const DAYS = { mon: 'Push', tue: 'Legs', wed: 'Back and core', thu: 'Easy cardio and mobility', fri: 'Full body', sat: 'Conditioning' };
 
+// What each exercise trains, and how hard it is: the first list is easy, then medium, then hard.
+// Medium and hard ones appear once you are strong enough in that area (see logic.js).
+const SKILLS = {
+  push: [
+    ['Wall push-ups', 'Scapular push-ups', 'Wall angels', 'Arm circles', 'Kneeling push-ups', 'Side-lying triceps presses', 'Wall triceps presses', 'Plank rocks', 'Overhead arm pulses'],
+    ['Push-ups', 'Plank shoulder taps', 'Plank to down dog', 'Push-up hold', 'Wide push-ups', 'Slow-lowering push-ups', 'Pike hold'],
+    ['Pike push-ups', 'Close-grip push-ups', 'Staggered push-ups', 'Hindu push-ups', 'Sphinx push-ups', 'Plank up-downs', 'T push-ups'],
+  ],
+  legs: [
+    ['Squats', 'Glute bridges', 'Calf raises', 'Good mornings', 'Donkey kicks', 'Side-lying leg raises', 'Squat to calf raise', 'Sumo squats', 'Frog pumps', 'Narrow squats', 'Fire hydrants', 'Clamshells', 'Single-leg deadlifts', 'Glute bridge hold'],
+    ['Reverse lunges', 'Wall sit', 'Squat pulses', 'Glute bridge march', 'Split squats', 'Single-leg glute bridges', 'Squat walks', 'Lunge with overhead reach', 'Side lunges', 'Curtsy lunges', 'Single-leg calf raises', 'Forward lunges', 'Lunge with twist'],
+    ['Reverse lunge to knee drive', 'Hamstring walkouts', 'Cossack squats', 'Lunge pulses'],
+  ],
+  core: [
+    ['Supermans', 'Reverse snow angels', 'Dead bugs', 'Cobra raises', 'Crunches', 'Bird dogs', 'Standing oblique crunches', 'Superman pull-downs', 'Back-lying elbow drives', 'Reverse crunches', 'Toe reaches', 'Crab toe touches', 'Sit-ups'],
+    ['Prone Y-T-W raises', 'Side plank', 'Heel taps', 'Plank', 'Plank hip dips', 'Bear crawl hold', 'Swimmers', 'Reverse plank', 'Russian twists', 'Bicycle crunches', 'Down-dog knee drives', 'Crab walk'],
+    ['Lying leg raises', 'Flutter kicks', 'Bear shoulder taps', 'Hollow hold', 'Side plank hip dips', 'Scissor kicks', 'Plank leg lifts', 'Bear crawl', 'Slow sit-throughs'],
+  ],
+  cardio: [
+    ['Marching high knees', 'Standing butt kicks', 'Heel digs', 'Squat to reach', 'Squat with punches', 'Standing knee pulls', 'Front kicks', 'Step jacks', 'Shadow boxing', 'Side steps with reach', 'Cross-body knee lifts', 'Squat to knee drive', 'Stepped skaters', 'Side kicks',
+      'Fast feet', 'Overhead punches', 'Uppercuts', 'Side toe taps', 'Back taps with reach', 'Knee lifts with clap'],
+    ['Slow mountain climbers', 'Step-out plank jacks'],
+    ['Step-back burpees', 'Cross-body mountain climbers'],
+  ],
+  mobility: [
+    ['Hip openers', 'Cat-cow', 'Leg swings', 'Standing side bends', 'Thread the needle', 'Hip circles', 'Ankle rocks', 'Torso rotations', 'Child’s pose to cobra', 'Windmills'],
+    ['Inchworms', 'Deep squat hold', '90/90 hip switches', 'World’s greatest stretch'],
+    [],
+  ],
+};
+export const AREAS = Object.keys(SKILLS);
+const skillOf = Object.fromEntries(Object.entries(SKILLS).flatMap(([area, tiers]) => tiers.flatMap((names, i) => names.map((name) => [name, { area, tier: i + 1 }]))));
+
+const FISTS = { h: B(4, 12, 2), e: [-1, 0, 0.3] };
+
+/** Short cardio that ends the Push, Legs and Core days when the goal is to lose weight. One for each of those six days. */
+export const FINISHERS = [
+  { name: 'Fast feet', secs: 40, steps: ['Stand with soft knees, feet hip-width apart', 'Take quick, small steps on the spot'], easier: 'Step at a walking pace.', harder: 'Sink a little lower as you step.', yaw: 0.8,
+    base: { hip: [-6, 82, 0], pitch: 78, f: [0, 7, 14], ...GUARD }, poses: [[1, {}, '', 0.4, 0.5], ...[0, 1].flatMap(() => [[2, { rf: [0, 17, 14] }, 'rl', 0.22, 0], [2, {}, 'l', 0.16, 0], [2, { lf: [0, 17, -14] }, 'll', 0.22, 0], [2, {}, 'l', 0.16, 0]])] },
+  { name: 'Overhead punches', secs: 40, steps: ['Stand tall, fists at your shoulders', 'Punch one hand straight up', 'Pull it back and switch hands'], easier: 'Punch only to head height.', harder: 'Bend your knees between punches.', yaw: 0.8,
+    base: FISTS, poses: [[1, {}, '', 0.4, 0.2], [2, { rh: UP }, 'ra', 0.4, 0.15], [3, {}, 'ra', 0.35, 0], [3, { lh: UP }, 'la', 0.4, 0.15], [3, {}, 'la', 0.35, 0]] },
+  { name: 'Uppercuts', secs: 40, steps: ['Stand with soft knees, fists by your chin', 'Turn and punch upward with one hand', 'Switch hands and turn the other way'], easier: 'Punch slowly.', harder: 'Bend your knees before each punch.', yaw: 0.7,
+    base: { ...GUARD, hip: [0, 86, 0], f: [0, 7, 15] }, poses: [[1, {}, '', 0.4, 0.2], [2, { roll: -28, hr: -12, rh: W(36, 14, -10) }, 'ra', 0.4, 0.2], [1, {}, '', 0.35, 0], [3, { roll: 28, hr: 12, lh: W(36, 14, -10) }, 'la', 0.4, 0.2]] },
+  { name: 'Side toe taps', secs: 40, steps: ['Tap one foot out to the side, arm out', 'Bring it back in and switch sides'], easier: 'Tap closer to your body.', harder: 'Bend the standing knee more.', yaw: FRONT,
+    base: { hip: [0, 86, 0], h: B(-10, 20, -8), e: [-1, 0, 0.5] }, poses: [[1, { hip: [0, 82, -4], rf: [0, 8, 42], rh: TEE }, 'rl ra', 0.45, 0.2], [2, {}, '', 0.4, 0], [2, { hip: [0, 82, 4], lf: [0, 8, -42], lh: TEE }, 'll la', 0.45, 0.2], [1, {}, '', 0.4, 0]] },
+  { name: 'Back taps with reach', secs: 40, steps: ['Tap one foot behind you, arms reaching ahead', 'Step back in and switch feet'], easier: 'Keep your hands on your hips.', harder: 'Bend the front knee more.',
+    base: { hip: [0, 86, 0], pitch: 88 }, poses: [[1, { hip: [-2, 80, 0], pitch: 80, rf: [-36, 12, 10], h: AHEAD }, 'rl a', 0.5, 0.2], [2, {}, '', 0.45, 0], [2, { hip: [-2, 80, 0], pitch: 80, lf: [-36, 12, -10], h: AHEAD }, 'll a', 0.5, 0.2], [1, {}, '', 0.45, 0]] },
+  { name: 'Knee lifts with clap', secs: 40, steps: ['Stand tall with your arms wide', 'Lift one knee and clap in front', 'Open up and switch knees'], easier: 'Lift your knee lower.', harder: 'Clap under your raised knee.', yaw: 0.8,
+    base: { h: TEE }, poses: [[1, {}, 'a', 0.5, 0.15], [2, { ...KNEE_R, h: W(42, -6, -15) }, 'rl a', 0.5, 0.2], [1, {}, 'a', 0.5, 0.15], [3, { ...KNEE_L, h: W(42, -6, -15) }, 'll a', 0.5, 0.2]] },
+];
+
+const stretch = (name, secs, lit, steps, base, start, held, more = {}) => ({ name, secs, lit, steps, base, poses: [[1, start, lit, 1.2, 0.6], [2, held, lit, 1.4, 2.6]], ...more });
+
+/** Held stretches, used only in the cool-down. `secs` is per side when `perSide` is set. */
+export const STRETCHES = [
+  stretch('Chest stretch', 30, 'a', ['Stand tall and hold your hands behind you', 'Lift your hands a little and open your chest'], { e: [0, -1, 0.4] }, { h: B(-50, -14, -14) }, { h: B(-36, -36, -12), curl: -10, nod: -6 }),
+  stretch('Shoulder stretch', 20, 'ra', ['Bring one arm straight across your chest', 'Press it closer with your other hand'], {}, { rh: B(-6, 24, -46), lh: B(-10, 20, -9), le: [-1, 0.4, 0.5] }, { rh: B(-2, 16, -50), lh: B(-4, 14, -11), le: [-1, 0.4, 0.5], roll: 6 }, { perSide: true, yaw: FRONT }),
+  stretch('Triceps stretch', 20, 'ra', ['Reach one hand down behind your head', 'Ease the elbow back with your other hand'], { re: [1, 0.2, 0.4], le: [0.3, 0.3, 1] }, { rh: B(10, -10, -6), lh: B(24, 8, -32) }, { rh: B(4, -14, -8), lh: B(27, 0, -34) }, { perSide: true, yaw: FRONT }),
+  stretch('Hamstring stretch', 30, 'l', ['Sit with your legs long, knees soft', 'Fold forward from your hips and breathe'], { ...SIT, f: [80, 8, 8], k: W(0, 1, 0) }, { h: [44, 28, 12], pitch: 84 }, { h: [70, 14, 11], pitch: 56, curl: 24 }),
+  stretch('Quad stretch', 20, 'rl', ['Stand tall, one hand on a wall if you need it', 'Hold one ankle and draw your heel in, knees together'], { lh: B(-44, 6, -6), le: [0, -0.3, 1], rk: W(0, -1, 0) }, { rf: [-30, 40, 10], rh: B(-50, -8, 4) }, { rf: [-22, 86, 10], rh: [-21, 91, 14], pitch: 91 }, { perSide: true }),
+  stretch('Calf stretch', 20, 'rl', ['Face a wall, hands on it, one foot back', 'Bend your front knee, back heel down'], { h: [66, 125, 18], rf: [-34, 7, 10], lf: [26, 7, -10] }, { hip: [1, 82, 0], pitch: 78 }, { hip: [7, 79, 0], pitch: 72 }, { perSide: true, yaw: -0.5, wall: 68 }),
+  stretch('Figure-four stretch', 20, 'rl', ['Lie on your back, one ankle over the other knee', 'Draw the lower leg toward you'], { ...BACK, rk: W(0.2, 0.3, 1) }, { lf: [41, 50, -9], rf: [6, 50, -10], h: [-6, 30, 6] }, { lf: [26, 60, -9], rf: [-6, 52, -10], h: [-14, 36, 6] }, { perSide: true, yaw: 0.6 }),
+  stretch('Low lunge stretch', 20, 'rl', ['Kneel with one foot in front', 'Shift your hips forward, chest tall'], { lf: [30, 7, -10], rf: [-56, 8, 10], rk: W(0.3, -1, 0), e: [-1, 0, 0.6] }, { hip: [-14, 48, 0], rh: [15, 56, -2], lh: [15, 56, -14] }, { hip: [2, 44, 0], pitch: 92, rh: [26, 54, -4], lh: [26, 54, -14] }, { perSide: true }),
+  stretch('Child’s pose', 30, 't', ['Start on your hands and knees', 'Sit back on your heels, arms long, forehead down'], { f: [-84, 5, 9], k: W(0.6, -1, 0), e: TUCKED }, { hip: [-42, 45, 0], pitch: 11, h: [20, 1, 17] }, { hip: [-72, 36, 0], pitch: -22, nod: 12, h: [28, 1, 17] }),
+  stretch('Cobra stretch', 30, 't', ['Lie face down, hands under your shoulders', 'Lift your chest gently, hips stay down'], { ...PRONE, h: [44, 1, 22], e: TUCKED }, {}, { pitch: 8, curl: -40, nod: -10 }),
+];
+
+// Warm-up and cool-down moves by day of the week's plan; A4 and B4 borrow from each other so nothing is done twice in a day.
+const WARM_UP = {
+  1: ['Marching high knees', 'Torso rotations', 'Cat-cow', 'Hip circles'],
+  2: ['Marching high knees', 'Hip circles', 'Leg swings', 'Ankle rocks'],
+  3: ['Cat-cow', 'Torso rotations', 'Hip circles', 'Standing side bends'],
+  A4: ['Side steps with reach', 'Torso rotations', 'Hip circles', 'Ankle rocks'],
+  B4: ['Marching high knees', 'Cat-cow', 'Leg swings', 'Standing side bends'],
+  5: ['Marching high knees', 'Hip circles', 'Arm circles', 'Cat-cow'],
+  6: ['Marching high knees', 'Arm circles', 'Hip openers', 'Leg swings'],
+};
+const COOL_DOWN = {
+  1: ['Chest stretch', 'Shoulder stretch', 'Triceps stretch', 'Cobra stretch', 'Child’s pose'],
+  2: ['Quad stretch', 'Calf stretch', 'Hamstring stretch', 'Figure-four stretch', 'Child’s pose'],
+  3: ['Cobra stretch', 'Child’s pose', 'Low lunge stretch', 'Figure-four stretch', 'Hamstring stretch'],
+  4: ['Quad stretch', 'Calf stretch', 'Hamstring stretch', 'Low lunge stretch', 'Chest stretch'],
+  5: ['Quad stretch', 'Hamstring stretch', 'Shoulder stretch', 'Low lunge stretch', 'Chest stretch'],
+  6: ['Quad stretch', 'Calf stretch', 'Low lunge stretch', 'Hamstring stretch', 'Child’s pose'],
+};
+
+for (const ex of [...Object.values(PLAN).flatMap((days) => Object.values(days).flat()), ...FINISHERS]) Object.assign(ex, skillOf[ex.name]);
+
 export const EXERCISES = Object.entries(PLAN).flatMap(([week, days]) => Object.entries(days).flatMap(([day, list]) => list.map((ex) => ({ ...ex, week, day }))));
 
-/** "3 sets of 10 per side", "3 sets of 30 seconds" */
-export const recommended = (ex) => `3 sets of ${ex.reps ? `${ex.reps}${ex.perSide ? '' : ' reps'}` : `${ex.secs} seconds`}${ex.perSide ? ' per side' : ''}`;
+const byName = new Map([...EXERCISES, ...FINISHERS, ...STRETCHES].map((ex) => [ex.name, ex]));
+export const findExercise = (name) => byName.get(name);
+
+/** The moves of a 'warm' or 'cool' routine for a workout, with seconds per move (per side for two-sided stretches). */
+export function routine(kind, workout) {
+  const moves = kind === 'warm' ? WARM_UP : COOL_DOWN;
+  return (moves[workout] ?? moves[workout[1]]).map(findExercise).map((ex) => ({ ex, secs: kind === 'cool' ? ex.secs : ex.perSide ? 15 : 30 }));
+}

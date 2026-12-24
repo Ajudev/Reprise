@@ -1,6 +1,6 @@
 // Keeps the app working offline. Run `npm run stamp` after changing any file below: the new
 // VERSION makes phones fetch the update, which takes over the next time the app is opened.
-const VERSION = 'workout-ae789137f0';
+const VERSION = 'workout-1fec66daf7';
 const FILES = ['./', 'app.css', 'app.js', 'logic.js', 'figure.js', 'exercises.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const FONT = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap';
 
